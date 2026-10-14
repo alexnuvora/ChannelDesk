@@ -2,12 +2,12 @@
 import Link from "next/link";
 import {usePathname} from "next/navigation";
 import {useEffect,useRef,useState} from "react";
-import {BarChart3,CalendarDays,FileChartColumn,Home,Image,Inbox,Link2,Plug,Settings,Target,WandSparkles,Workflow,Search,Plus,Menu,X,LogOut,Command} from "lucide-react";
+import {BarChart3,CalendarDays,FileChartColumn,Home,Image,Inbox,Link2,Plug,Settings,Target,WandSparkles,Workflow,Search,Plus,Menu,X,LogOut,Command,Rss} from "lucide-react";
 import {signOut} from "@/app/auth/actions";
 const sections=[
  {title:"Workspace",links:[["/overview","Overview",Home],["/planner","Content calendar",CalendarDays],["/create","Create content",WandSparkles],["/media","Media library",Image]]},
  {title:"Grow & engage",links:[["/analytics","Analytics",BarChart3],["/reports","Reports",FileChartColumn],["/inbox","Inbox",Inbox],["/competitors","Competitors",Target]]},
- {title:"Tools & settings",links:[["/automations","Automations",Workflow],["/smartlinks","SmartLinks",Link2],["/connections","Connected accounts",Plug],["/settings","Settings",Settings]]},
+ {title:"Tools & settings",links:[["/feeds","eBay feeds",Rss],["/automations","Automations",Workflow],["/smartlinks","SmartLinks",Link2],["/connections","Connected accounts",Plug],["/settings","Settings",Settings]]},
 ] as const;
 const destinations=sections.flatMap(s=>s.links.map(([href,label,Icon])=>({href,label,Icon,group:s.title})));
 export function AppShell({children}:{children:React.ReactNode}){

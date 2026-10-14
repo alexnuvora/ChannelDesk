@@ -128,5 +128,24 @@ test('platform isolation and the shared Planner delivery lifecycle',async t=>{
   assert.equal((await db.query<{n:number}>('select count(*)::int as n from publications where id=$1',[extra])).rows[0].n,0);
   await as('service_role');assert.equal((await db.query<{n:number}>("select count(*)::int as n from audit_events where action='publication.drafts_imported' and workspace_id=$1",[WA])).rows[0].n,1);
  });
+ await t.test('eBay feeds are workspace-isolated and browser clients cannot forge RSS content',async()=>{
+  await as('service_role');await db.query("insert into ebay_feeds(id,workspace_id,name,config,share_token) values(gen_random_uuid(),$1,'Products','{}','feed-a'),(gen_random_uuid(),$2,'Other products','{}','feed-b')",[WA,WB]);
+  await as('authenticated',A);const rows=await db.query<{name:string}>('select name from ebay_feeds');assert.deepEqual(rows.rows.map(r=>r.name),['Products']);await assert.rejects(()=>db.query("update ebay_feeds set items='[]'"),/permission denied/);
+  await as('anon');await assert.rejects(()=>db.query('select * from ebay_feeds'),/permission denied/);await as('service_role');
+ });
+ await t.test('Instagram and Pinterest image schedules enforce media, scopes and exactly-once claims',async()=>{
+  await as('service_role');const ig='98111111-1111-4111-8111-111111111111',pin='98222222-2222-4222-8222-222222222222',image='98333333-3333-4333-8333-333333333333';
+  await db.query("insert into social_connections(id,workspace_id,network,external_account_id,display_name,token_ciphertext,scopes) values($1,$3,'instagram','ig','Instagram','encrypted',array['instagram_content_publish']),($2,$3,'pinterest','pin','Pinterest','encrypted',array['pins:write'])",[ig,pin,WA]);
+  await db.query("insert into media_assets(id,workspace_id,storage_key,mime_type) values($1,$2,$3,'image/jpeg')",[image,WA,WA+'/image.jpg']);
+  const future=new Date(Date.now()+3600000).toISOString(),hash='f'.repeat(64);
+  const args=[WA,A,ig,image,JSON.stringify({caption:'Listing description'}),future,'ig-schedule-001',hash];
+  const one=await db.query<{v:{publicationId:string}}>('select schedule_planner_publication($1,$2,$3,$4,$5,$6,$7,$8) v',args);const two=await db.query<{v:{publicationId:string}}>('select schedule_planner_publication($1,$2,$3,$4,$5,$6,$7,$8) v',args);assert.equal(one.rows[0].v.publicationId,two.rows[0].v.publicationId);
+  await assert.rejects(()=>db.query('select schedule_planner_publication($1,$2,$3,$4,$5,$6,$7,$8)',[WA,A,ig,MB,args[4],future,'ig-wrong-media',hash]),/compatible media/);
+  await assert.rejects(()=>db.query('select schedule_planner_publication($1,$2,$3,$4,$5,$6,$7,$8)',[WA,A,pin,MA,JSON.stringify({boardId:'123',title:'Product'}),future,'pin-video-invalid',hash]),/compatible media/);
+  const immediate=[WA,A,pin,image,JSON.stringify({boardId:'123',title:'Product',description:'Original description'}),'pin-immediate-1',hash];
+  const c=await db.query<{v:{publicationId:string;state:string;idempotentReplay:boolean;leaseId:string}}>('select claim_image_publication($1,$2,$3,$4,$5,$6,$7) v',immediate);assert.equal(c.rows[0].v.state,'publishing');assert(c.rows[0].v.leaseId);
+  const retry=await db.query<{v:{publicationId:string;idempotentReplay:boolean}}>('select claim_image_publication($1,$2,$3,$4,$5,$6,$7) v',immediate);assert(retry.rows[0].v.idempotentReplay);assert.equal(c.rows[0].v.publicationId,retry.rows[0].v.publicationId);
+  await assert.rejects(()=>db.query('select claim_image_publication($1,$2,$3,$4,$5,$6,$7)',[WA,ANALYST,pin,image,immediate[4],'pin-denied',hash]),/Publishing role/);
+ });
  await db.close();
 });

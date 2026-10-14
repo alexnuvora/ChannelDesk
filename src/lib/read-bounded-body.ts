@@ -1,4 +1,4 @@
-export async function readBoundedBody(request: Request, limit: number): Promise<string> {
+export async function readBoundedBody(request: Pick<Request, 'body'>, limit: number): Promise<string> {
   const reader = request.body?.getReader();
   if (!reader) return '';
   const chunks: Uint8Array[] = [];let size = 0;

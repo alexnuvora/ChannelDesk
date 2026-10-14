@@ -2,6 +2,9 @@
 do $$
 declare t text;
 begin
+ if to_regclass('public.ebay_feeds') is null then raise exception 'eBay feed migration missing';end if;
+ if not exists(select 1 from pg_class where oid='public.ebay_feeds'::regclass and relrowsecurity) or has_table_privilege('anon','public.ebay_feeds','select') or has_table_privilege('authenticated','public.ebay_feeds','insert') then raise exception 'eBay feeds must be workspace isolated and server managed';end if;
+ if has_function_privilege('authenticated','public.claim_image_publication(uuid,uuid,uuid,uuid,jsonb,text,text)','execute') then raise exception 'Immediate publication claims must be server only';end if;
  if to_regprocedure('public.exchange_mcp_oauth_code(text,text,text,text,text,text,text)') is null then raise exception 'OAuth exchange migration missing'; end if;
  if to_regprocedure('public.rotate_mcp_oauth_token(text,text,text,text,text,text)') is null then raise exception 'OAuth refresh migration missing'; end if;
  if has_function_privilege('anon','public.exchange_mcp_oauth_code(text,text,text,text,text,text,text)','execute') or has_function_privilege('authenticated','public.exchange_mcp_oauth_code(text,text,text,text,text,text,text)','execute') then raise exception 'OAuth exchange must be server-only'; end if;

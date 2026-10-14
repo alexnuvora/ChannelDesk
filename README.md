@@ -19,3 +19,15 @@ Pushes to main run CI and the Supabase migration workflow for `zmwfyrqbgtvtuajbj
 The GitHub `ChannelDesk Scheduler` workflow checks the queue every five minutes using a short-lived authentication ticket. A completed migration triggers only a dry run. GitHub timing is approximate; stale or uncertain deliveries require review, with no blind re-uploads. No extra static scheduler secret is required.
 
 See [the current audit](docs/AUDIT-2026-10-06.md) for repaired defects, verification and remaining feature boundaries. Keep `TOKEN_ENCRYPTION_KEY` stable unless encrypted credentials are migrated deliberately.
+
+## eBay feeds and social image posts
+
+Open `/feeds` to create workspace-owned feeds from eBay seller/shop URLs or individual listing links. Each feed exposes RSS 2.0 with escaped descriptions, Media RSS images, stable item GUIDs and original listing links. Tokenized RSS URLs can be rotated or deleted. Public RSS reads refresh no more than hourly, while signed-in editors can refresh once a minute. A failed refresh returns 503 rather than presenting stale availability as current. Seller feeds contain the newest 25 matching listings; an explicit list accepts 25 URLs. Sold/ended or description/image-less items are omitted.
+
+Configure **EBAY_CLIENT_ID** and **EBAY_CLIENT_SECRET** as server-only production environment variables for an eBay application with Browse API access. Customers supply their listing/seller details in the form; they do not enter developer credentials. Shop URLs resolve the seller from the public shop profile when possible; the form also accepts the exact seller username. Import uses the eBay Browse API, not generated descriptions.
+
+**Create post** copies the listing image into private workspace media storage and prepares a reusable draft. Select Facebook, Instagram and/or Pinterest in the composer, choose a Pinterest board, edit the caption, then publish or schedule. Pinterest uses image Pins, a title, up to 800 description characters, and an optional destination link. Instagram uses the same durable Planner worker as the other networks; media URLs are signed at delivery time. The UI requires explicit publication confirmation; creating a feed does not authorize automatic posting.
+
+Pinterest OAuth requires server-only **PINTEREST_APP_ID**, **PINTEREST_APP_SECRET**, and the registered callback `https://channel-desk-61xl.vercel.app/api/oauth/pinterest/callback` (or PINTEREST_REDIRECT_URI). Users connect their own account under Connected accounts. The existing five-minute GitHub scheduler processes due posts. Claims are exclusive, request IDs are stable, and interrupted/uncertain deliveries are marked needs_review instead of being re-uploaded automatically.
+
+Validation: `npm run typecheck`, `npm test`, `npm run lint`, `npm run build`. Database tests exercise feed tenant boundaries, restricted writes, Instagram/Pinterest media validation and immediate-post idempotency. Provider credentials and a selected live destination are required for actual eBay/Pinterest end-to-end verification.
