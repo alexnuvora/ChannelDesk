@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {admin,assertWorkspaceAccess} from './mcp-oauth';
 import {appOrigin} from './config';
+import {fetchImageAttachment,type ImageMimeType} from './image-attachment';
+type RightsBasis='user_uploaded'|'licensed'|'public_domain'|'ai_generated';
 
 export const MAX_IMAGE_UPLOAD_BYTES=1024*1024;
 export function decodeImageUpload(base64:string,mimeType:string){
@@ -15,11 +17,19 @@ export function decodeImageUpload(base64:string,mimeType:string){
 }
 export async function uploadImage(input:{imageBase64:string;mimeType:'image/png'|'image/jpeg'|'image/webp';rightsBasis:'user_uploaded'|'licensed'|'public_domain'|'ai_generated'},workspaceId:string,actorId:string){
  await assertWorkspaceAccess(actorId,workspaceId,true);
- const bytes=decodeImageUpload(input.imageBase64,input.mimeType),id=randomUUID(),ext=input.mimeType==='image/jpeg'?'jpg':input.mimeType.split('/')[1];
+ return storeImage(decodeImageUpload(input.imageBase64,input.mimeType),input.mimeType,input.rightsBasis,workspaceId);
+}
+export async function uploadImageFile(input:{file:{download_url:string;file_id:string;mime_type?:string;file_name?:string};rightsBasis:RightsBasis},workspaceId:string,actorId:string){
+ await assertWorkspaceAccess(actorId,workspaceId,true);
+ const {bytes,mimeType}=await fetchImageAttachment(input.file.download_url,input.file.mime_type);
+ return storeImage(bytes,mimeType,input.rightsBasis,workspaceId);
+}
+async function storeImage(bytes:Buffer,mimeType:ImageMimeType,rightsBasis:RightsBasis,workspaceId:string){
+ const id=randomUUID(),ext=mimeType==='image/jpeg'?'jpg':mimeType.split('/')[1];
  const key=workspaceId+'/'+id+'/image.'+ext,db=admin(),sourceUrl=appOrigin()+'/media/'+id;
- const {error:uploadError}=await db.storage.from('channeldesk-media').upload(key,bytes,{contentType:input.mimeType,upsert:false,cacheControl:'3600'});
+ const {error:uploadError}=await db.storage.from('channeldesk-media').upload(key,bytes,{contentType:mimeType,upsert:false,cacheControl:'3600'});
  if(uploadError)throw new Error('Image upload failed.');
- const {error:rowError}=await db.from('media_assets').insert({id,workspace_id:workspaceId,storage_key:key,mime_type:input.mimeType,source_url:sourceUrl,rights_basis:input.rightsBasis});
+ const {error:rowError}=await db.from('media_assets').insert({id,workspace_id:workspaceId,storage_key:key,mime_type:mimeType,source_url:sourceUrl,rights_basis:rightsBasis});
  if(rowError){await db.storage.from('channeldesk-media').remove([key]);throw new Error('Image metadata could not be saved.');}
- return {mediaId:id,mimeType:input.mimeType,sourceUrl,bytes:bytes.length};
+ return {mediaId:id,mimeType,sourceUrl,bytes:bytes.length};
 }

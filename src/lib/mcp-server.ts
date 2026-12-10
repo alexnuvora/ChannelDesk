@@ -3,7 +3,7 @@ import * as z from 'zod/v4';
 import {cancelYouTubeSchedule,createYouTubePublication,getCalendar,getPublicationStatus,listSocialAccounts,rescheduleYouTubePublication,syncYouTubePublication,getTikTokCreatorInfo,publishTikTok,uploadTikTokDraft,getTikTokPostStatus,syncYouTubeAnalytics,syncYouTubeComments,replyToYouTubeComment,publishMetaPost,publishLinkedInPost,publishXPost,listPinterestBoards,publishPinterestPin,publishThreadsPost,syncYouTubeCompetitor,publishBlueskyPost,updateTwitchChannel,publishGoogleBusinessPost,syncMetaComments,replyMetaComment} from './publishing';
 import {admin,assertWorkspaceAccess} from './mcp-oauth';
 import {logFailure,appOrigin} from './config';
-import {uploadImage} from './image-upload';
+import {uploadImage,uploadImageFile} from './image-upload';
 import {publishImageNow} from './social-image-publication';
 import {validateMediaUrl} from './media-fetch';
 import {schedulePublication,changePlannerSchedule,youtubeSchedulePayload,tiktokSchedulePayload,facebookSchedulePayload,instagramSchedulePayload,pinterestSchedulePayload} from './scheduling';
@@ -39,6 +39,28 @@ export function buildMcp(userId:string,scopes:string[]){
  server.registerTool('publish_youtube',{description:'Upload to the exact selected YouTube account. Requires user authorisation for the content, account, visibility and kids setting. Use a stable requestId on retries. Files must be public HTTPS videos up to 256 MB. Never retry needs_review by inventing a new requestId.',...metadata(true),inputSchema:z.object({...content,privacy:z.enum(['private','unlisted','public'])})},async({workspaceId,...args})=>{try{await guard(workspaceId,true);return result(await createYouTubePublication(args,workspaceId,userId));}catch(e){return failure(e);}});
  server.registerTool('publish_meta',{description:'Publish an authorised post to a connected Facebook Page or Instagram professional account. Instagram requires media.',...metadata(true),inputSchema:z.object({...workspace,connectionId:z.string().uuid(),text:z.string().max(5000),mediaUrl:z.string().url().optional(),requestId:z.string().min(8).max(128)})},async({workspaceId,connectionId,text,mediaUrl,requestId})=>{try{await guard(workspaceId,true);return result(await publishMetaPost(connectionId,workspaceId,userId,{text,mediaUrl,requestId}));}catch(e){return failure(e);}});
  server.registerTool('upload_image',{description:'Save authorised JPEG, PNG or WebP bytes (standard base64, max 1 MiB decoded) privately in ChannelDesk media. Use returned mediaId for publishing. Never invent image bytes or upload without rights.',...metadata(true),inputSchema:z.object({...workspace,imageBase64:z.string().min(4).max(1398104),mimeType:z.enum(['image/jpeg','image/png','image/webp']),rightsBasis:z.enum(['user_uploaded','licensed','public_domain','ai_generated'])})},async({workspaceId,...input})=>{try{await guard(workspaceId,true);return result(await uploadImage(input,workspaceId,userId));}catch(e){return failure(e);}});
+ server.registerTool('upload_image_file', {
+  description: 'Upload one authorised JPEG, PNG or WebP image from this chat (including AI-generated images) to the private ChannelDesk media library. Pass the actual conversation file as file, not a guessed URL or encoded text. Max 10 MiB. Returns mediaId for publish_facebook_post.',
+  ...metadata(true),
+  _meta: {...metadata(true)._meta, 'openai/fileParams': ['file']},
+  inputSchema: z.object({
+   ...workspace,
+   file: z.object({
+    download_url: z.string().url().max(16000),
+    file_id: z.string().min(1).max(512),
+    mime_type: z.string().max(128).optional(),
+    file_name: z.string().max(512).optional(),
+   }).strict(),
+   rightsBasis: z.enum(['user_uploaded','licensed','public_domain','ai_generated']),
+  }),
+ }, async ({workspaceId, file, rightsBasis}) => {
+  try {
+   await guard(workspaceId, true);
+   return result(await uploadImageFile({file, rightsBasis}, workspaceId, userId));
+  } catch (e) {
+   return failure(e);
+  }
+ });
  server.registerTool('publish_facebook_post',{description:'Publish an authorised captioned Facebook Page post, optionally with an uploaded image (mediaId) or public HTTPS image URL. Uses durable delivery claims; reuse the same requestId on retry. Does not publish to groups.',...metadata(true),inputSchema:z.object({...workspace,connectionId:z.string().uuid(),text:z.string().trim().min(1).max(5000),mediaId:z.string().uuid().optional(),mediaUrl:z.string().url().optional(),requestId:z.string().min(8).max(128)})},async({workspaceId,connectionId,text,mediaId,mediaUrl,requestId})=>{try{
   await guard(workspaceId,true);if(mediaId&&mediaUrl)throw new Error('Choose either mediaId or mediaUrl, not both.');
   const db=admin(),{data:c,error}=await db.from('social_connections').select('id,scopes').eq('workspace_id',workspaceId).eq('id',connectionId).eq('network','facebook').eq('active',true).maybeSingle();
