@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
@@ -13,15 +14,19 @@ test('remote browser accepts only fixed same-origin paths and bounded scroll',()
 });
 
 test('relay secret must be configured and match exactly',()=>{
- const previous=process.env.ORACLE_BROWSER_RELAY_TOKEN;
+ const previous=process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256;
  try{
-  delete process.env.ORACLE_BROWSER_RELAY_TOKEN;
+  delete process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256;
   assert.equal(authenticateBrowserRelay(null),false);
-  const token='a'.repeat(43);process.env.ORACLE_BROWSER_RELAY_TOKEN=token;
+  const token='a'.repeat(43);const verifier=createHash('sha256').update(token,'ascii').digest('hex');
+  process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256=verifier;
   assert.equal(authenticateBrowserRelay('Bearer '+token),true);
   assert.equal(authenticateBrowserRelay('Bearer '+'b'.repeat(43)),false);
   assert.equal(authenticateBrowserRelay('Bearer '+token+'x'),false);
- }finally{if(previous===undefined)delete process.env.ORACLE_BROWSER_RELAY_TOKEN;else process.env.ORACLE_BROWSER_RELAY_TOKEN=previous;}
+  assert.equal(authenticateBrowserRelay('Bearer '+verifier),false);
+  process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256=token;
+  assert.equal(authenticateBrowserRelay('Bearer '+token),false);
+ }finally{if(previous===undefined)delete process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256;else process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256=previous;}
 });
 
 test('browser job queue enforces ownership, atomic leases and result expiry',async()=>{
