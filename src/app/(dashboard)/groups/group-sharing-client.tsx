@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState,type FormEvent} from 'react';
 import {CheckCircle,ExternalLink,Users,Link2} from 'lucide-react';
-import {changeShareStatus,emptyShareState,enqueueShare,groupUrl,loadShareState,type SharePost,type ShareState,type ShareStatus} from '@/lib/group-sharing';
+import {changeShareStatus,emptyShareState,enqueueShare,groupUrl,loadShareState,sameShareGroup,type SharePost,type ShareState,type ShareStatus} from '@/lib/group-sharing';
 
 export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:SharePost[]}){
  const [state,setState]=useState<ShareState>(emptyShareState),[ready,setReady]=useState(false);
@@ -21,10 +21,11 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
  }
  function addGroup(e:FormEvent<HTMLFormElement>){
   e.preventDefault();const canonical=groupUrl(url);
-  if(!canonical){setMessage('Enter a direct HTTPS Facebook group URL, such as https://www.facebook.com/groups/groupname/.');return;}
+  if(!canonical){setMessage('Paste a Facebook group link copied from the app, or a direct HTTPS Facebook group URL.');return;}
   if(!name.trim()){setMessage('Enter a group name.');return;}
-  if(state.groups.some(g=>g.url===canonical)){setMessage('This group is already saved.');return;}
-  if(save(old=>old.groups.some(g=>g.url===canonical)?old:{...old,groups:[...old.groups,{url:canonical,name:name.trim(),rules:rules.trim(),approved}]})){
+  const candidate={url:canonical,name:name.trim(),rules:rules.trim(),approved};
+  if(state.groups.some(g=>sameShareGroup(g,candidate))){setMessage('This group is already saved, or has the same name as a saved group with a share link. Review existing groups.');return;}
+  if(save(old=>old.groups.some(g=>sameShareGroup(g,candidate))?old:{...old,groups:[...old.groups,candidate]})){
    setName('');setUrl('');setRules('');setApproved(false);setMessage('Group saved. Only groups you have approved for relevant promotions can be queued.');
   }
  }
@@ -43,7 +44,8 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
    <div className="panelhead"><h2><Users size={18}/> Saved groups</h2><span className="muted">{state.groups.length} saved</span></div>
    <form onSubmit={addGroup}>
     <label>Group name<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>
-    <label>Facebook group URL<input required type="url" maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://www.facebook.com/groups/…"/></label>
+    <label>Facebook group URL<input required type="url" maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://www.facebook.com/share/g/…"/></label>
+    <p className="muted">For copied share links, confirm the group name and destination in Facebook. Keep one record per group; different share links may lead to the same group.</p>
     <label>Group rules / permitted topics<textarea maxLength={1000} rows={2} value={rules} onChange={e=>setRules(e.target.value)} placeholder="e.g. recruitment posts on Fridays only"/></label>
     <label><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> I have checked the rules and this group permits relevant recruitment promotions.</label>
     <button className="button" disabled={!ready}>Save group</button>
@@ -65,7 +67,7 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
    <div className="panelhead"><h2><CheckCircle size={18}/> Sharing queue</h2><span className="muted">{state.queue.filter(i=>i.status==='pending').length} pending</span></div>
    <label>Show<select value={filter} onChange={e=>setFilter(e.target.value==='all'?'all':'pending')}><option value="pending">Pending / submitted</option><option value="all">All records</option></select></label>
    {!visible.length&&<p className="muted">No shares to display.</p>}
-   {visible.map(item=>{const group=state.groups.find(g=>g.url===item.groupUrl);return <article className="panel" key={item.id}><h3>{item.groupName}</h3><p className="muted">{item.post.page} · {item.status==='submitted'?'Submitted for admin review':item.status==='published'?'Reported published by you':item.status}</p><p>{item.post.caption.slice(0,220)||'Image post'}</p><p className="muted">{group?.rules||'Check group rules before posting.'}</p>{group?.approved?<><p>Open the original Page post, choose Share → Share to a group, select this exact group and submit only if the rules allow it. If sharing is unavailable, skip.</p><a className="button secondary-button" href={item.groupUrl} target="_blank" rel="noreferrer">Review group</a>{item.status==='pending'&&<a className="button" href={item.post.url} target="_blank" rel="noreferrer">Open original post</a>}</>:<p className="notice">Group is paused. Do not share.</p>}
+   {visible.map(item=>{const group=state.groups.find(g=>g.url===item.groupUrl);return <article className="panel" key={item.id}><h3>{item.groupName}</h3><p className="muted">{item.post.page} · {item.status==='submitted'?'Submitted for admin review':item.status==='published'?'Reported published by you':item.status}</p><p>{item.post.caption.slice(0,220)||'Image post'}</p><p className="muted">{group?.rules||'Check group rules before posting.'}</p>{group?.approved?<><p>Open the original Page post, choose Share → Share to a group, select this exact group and submit only if the rules allow it. Check Manage posts for existing pending or approved copies before submitting. If sharing is unavailable, skip.</p><a className="button secondary-button" href={item.groupUrl} target="_blank" rel="noreferrer">Review group</a>{item.status==='pending'&&<a className="button" href={item.post.url} target="_blank" rel="noreferrer">Open original post</a>}</>:<p className="notice">Group is paused. Do not share.</p>}
     <div className="planner-export-actions">{item.status==='pending'&&group?.approved&&<><button type="button" className="secondary-button" onClick={()=>mark(item.id,'submitted')}>I submitted for review</button><button type="button" className="secondary-button" onClick={()=>mark(item.id,'published')}>I confirmed it is published</button></>}{item.status==='submitted'&&<button type="button" className="secondary-button" onClick={()=>mark(item.id,'published')}>I confirmed it is published</button>}{(item.status==='pending'||item.status==='submitted')&&<button type="button" className="secondary-button" onClick={()=>mark(item.id,'skipped')}>Skip / not accepted</button>}</div></article>})}
   </section>
  </>;
