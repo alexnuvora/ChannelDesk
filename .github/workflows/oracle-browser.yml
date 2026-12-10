@@ -18,4 +18,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s oracle-browser -p 'test_*.py'
-      - run: python3 -m py_compile oracle-browser/worker.py oracle-browser/client.py
+      - run: python3 -m py_compile oracle-browser/worker.py oracle-browser/client.py oracle-browser/relay.py
