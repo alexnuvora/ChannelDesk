@@ -43,6 +43,7 @@ const errorMessages: Record<string,string> = {
   meta_oauth_state_invalid:"The Meta connection session expired or could not be verified.",
   meta_token_exchange_failed:"Meta authorization succeeded, but ChannelDesk could not exchange the authorization code.",
   meta_accounts_failed:"ChannelDesk could not load the Facebook Pages available to this Meta account.",
+  meta_permissions_failed:"Meta could not confirm which permissions were granted. Reconnect your account.",
   linkedin_not_configured:"LinkedIn OAuth is not configured on this deployment.",
   linkedin_oauth_state_invalid:"The LinkedIn connection session expired or could not be verified.",
   linkedin_token_exchange_failed:"LinkedIn authorization succeeded, but token exchange failed.",
@@ -92,6 +93,8 @@ export default async function Connections({searchParams}:{searchParams:Promise<{
       const account=connected.get(network);
       return <article className="panel connection" key={network}>
         <div className="connection-title"><SocialIcon network={network}/><b>{labels[network]}</b></div><span>{account ? account : "Not connected"}</span>
+        {network==="facebook" && (connections||[]).filter(c=>c.network==="facebook").map(c=>{const granted=Array.isArray(c.scopes)?c.scopes:[];const missing=["pages_show_list","pages_manage_posts","pages_read_engagement"].filter(scope=>!granted.includes(scope));const engagement=["pages_read_user_content","pages_manage_engagement"].filter(scope=>!granted.includes(scope));return <div key={c.id}><b>{c.display_name}</b><p className="muted">{missing.length?"Publishing not authorised: "+missing.join(", "):"Publishing permissions granted"}</p><p className="muted">{engagement.length?"Comment access incomplete: "+engagement.join(", "):"Comment permissions granted"}</p></div>})}
+        {network==="facebook" && <p className="muted">Missing permissions must be enabled in the Meta Login for Business configuration, then granted by reconnecting. Facebook groups are not available via the public Groups API; <a href="https://www.facebook.com/groups/feed/" target="_blank" rel="noopener noreferrer">open groups in Facebook</a> to share manually.</p>}
         {network==="youtube" ? <GoogleConnectButton workspaces={workspaces} label={account?"Reconnect YouTube":"Connect with Google"} /> :
           network==="tiktok" ? <TikTokConnectButton workspaces={workspaces} label={account?"Reconnect TikTok":"Connect TikTok"} /> :
           (network==="facebook"||network==="instagram") ? <MetaConnectButton workspaces={workspaces} label={account?"Reconnect Meta":"Connect Meta"} /> :

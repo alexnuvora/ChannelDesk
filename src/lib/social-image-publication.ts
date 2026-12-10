@@ -11,7 +11,7 @@ export async function publishImageNow(input:{connectionId:string;mediaId:string|
  if(claim.idempotentReplay)return claim as {publicationId:string;state:string};
  let externalId:string|null=null;
  try{
-  const mediaUrl=input.mediaId?appOrigin()+'/media/'+input.mediaId:undefined;
+  const mediaUrl=input.mediaId?appOrigin()+'/media/'+input.mediaId:input.network==='facebook'?facebookSchedulePayload.parse(payload).mediaUrl:undefined;
   if(input.network==='pinterest'){const p=pinterestSchedulePayload.parse(payload);externalId=(await publishPinterestPin(input.connectionId,workspaceId,actorId,{...p,mediaUrl:mediaUrl!,requestId:input.requestId})).externalPostId;}
   else {const text=input.network==='facebook'?facebookSchedulePayload.parse(payload).message:instagramSchedulePayload.parse(payload).caption;externalId=(await publishMetaPost(input.connectionId,workspaceId,actorId,{text,mediaUrl,requestId:input.requestId})).externalPostId;}
   const {error:save}=await db.rpc('finish_scheduled_publication',{p_publication_id:claim.publicationId,p_target_id:claim.targetId,p_lease_id:claim.leaseId,p_state:'published',p_external_post_id:externalId,p_external_url:input.network==='pinterest'?'https://www.pinterest.com/pin/'+externalId+'/':null,p_error:null});if(save)throw new Error('Delivery succeeded but its saved status needs review.');
