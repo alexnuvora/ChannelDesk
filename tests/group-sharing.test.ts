@@ -37,3 +37,17 @@ test('dashboard has no automated Facebook posting or credential capture',()=>{
  assert.match(client,/I confirmed it is published/);
  assert.doesNotMatch(client,/graph\.facebook\.com|fetch\(|document\.cookie|chrome\.scripting/);
 });
+
+test('paused groups cannot be marked newly submitted and terminal outcomes cannot regress',()=>{
+ const state:ShareState={groups:[{url:a,name:'Approved',rules:'',approved:true}],queue:[]};
+ const queued=enqueueShare(state,post,[a],now),id=queued.queue[0].id;
+ const paused={...queued,groups:queued.groups.map(g=>({...g,approved:false}))};
+ assert.equal(changeShareStatus(paused,id,'submitted',now).queue[0].status,'pending');
+ assert.equal(changeShareStatus(paused,id,'skipped',now).queue[0].status,'skipped');
+ const submitted=changeShareStatus(queued,id,'submitted',now);
+ assert.equal(changeShareStatus(submitted,id,'pending',now).queue[0].status,'submitted');
+ const published=changeShareStatus(submitted,id,'published',now);
+ assert.equal(changeShareStatus(published,id,'skipped',now).queue[0].status,'published');
+ assert.equal(enqueueShare(state,{...post,url:'https://example.com'},[a],now).queue.length,0);
+ assert.deepEqual(loadShareState(JSON.stringify({groups:[...queued.groups,...queued.groups],queue:[...queued.queue,...queued.queue]})),queued);
+});
