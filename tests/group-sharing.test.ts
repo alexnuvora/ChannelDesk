@@ -31,8 +31,11 @@ test('queue respects per-post selection and group permission, deduplicates by pe
 test('dashboard has no automated Facebook posting or credential capture',()=>{
  const page=readFileSync('src/app/(dashboard)/groups/page.tsx','utf8');
  const client=readFileSync('src/app/(dashboard)/groups/group-sharing-client.tsx','utf8');
- assert.match(page,/eq\('workspace_id',member.workspace_id\)/);
- assert.match(page,/target.state!=='published'/);
+ const loader=readFileSync('src/lib/group-publications.ts','utf8');
+ assert.match(page,/loadGroupPosts\(s,user.id,member.workspace_id\)/);
+ assert.match(loader,/eq\('workspace_id',workspaceId\)/);
+ assert.match(loader,/target.state!=='published'/);
+ assert.doesNotMatch(loader,/admin\(|service_role/);
  assert.match(client,/Share → Share to a group/);
  assert.match(client,/I confirmed it is published/);
  assert.doesNotMatch(client,/graph\.facebook\.com|fetch\(|document\.cookie|chrome\.scripting/);
