@@ -6,9 +6,10 @@ import time
 import urllib.error
 import urllib.request
 import re
+from pathlib import Path
 
 ENDPOINT = "https://channel-desk-61xl.vercel.app/api/oracle-browser"
-SOCKET = "/run/channeldesk-browser/worker.sock"
+SOCKET = "/run/channeldesk-browser/public.sock"
 MAX_RESULT = 1300000
 PATHS = {"/", "/login", "/groups", "/planner", "/connections"}
 
@@ -19,7 +20,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def post(token, payload):
     request = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
         headers={"Authorization": "Bearer "+token, "Content-Type": "application/json"}, method="POST")
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(request, timeout=20) as response:
         raw = response.read(MAX_RESULT + 1)
         if len(raw) > MAX_RESULT:
             raise ValueError("oversize response")
@@ -45,7 +46,10 @@ def run_job(request):
     return result
 
 def main():
-    token=os.environ.get("ORACLE_BROWSER_RELAY_TOKEN","")
+    credential_dir=os.environ.get("CREDENTIALS_DIRECTORY","")
+    if not credential_dir:
+        raise SystemExit("Relay credential not configured")
+    token=(Path(credential_dir)/"relay-token").read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
         raise SystemExit("Relay token not configured")
     while True:
