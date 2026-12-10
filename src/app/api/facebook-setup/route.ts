@@ -26,7 +26,15 @@ export async function POST(request:Request){
   }
   if(c.action==='start'){
    const {error}=await a.rpc('start_facebook_setup',{p_id:c.id,p_workspace:c.workspaceId,p_user:user.id,p_wrapped:c.wrappedKey});
-   if(error)return reply({error:'Browser is busy or setup limit reached'},409);
+   if(error){
+    if(error.message==='Browser busy')return reply({error:'The remote browser is currently busy. Check for an existing setup or try again shortly.'},409);
+    if(error.message==='Setup limit reached'){
+     const {data:oldest}=await a.from('facebook_setup_sessions').select('created_at').eq('user_id',user.id).gt('created_at',new Date(Date.now()-3600000).toISOString()).order('created_at',{ascending:true}).limit(1).maybeSingle();
+     const retryAt=oldest&&Number.isFinite(Date.parse(oldest.created_at))?new Date(Date.parse(oldest.created_at)+3600000).toISOString():null;
+     return reply({error:'You have reached the four setups per hour safety limit.',retryAt},429);
+    }
+    logFailure('facebook.setup.start.failed',error);return reply({error:'Could not start the remote browser. Check the connection and try again.'},503);
+   }
    return reply({id:c.id,state:'queued',seq:0});
   }
   if(c.action==='step'){
