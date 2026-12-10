@@ -29,7 +29,10 @@ test('browser job queue enforces ownership, atomic leases and result expiry',asy
  const user='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',workspace='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',otherWorkspace='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
  try{
   await db.exec("create role anon;create role authenticated;create role service_role bypassrls;create table public.workspaces(id uuid primary key);create table public.workspace_members(workspace_id uuid,user_id uuid,role text);grant usage on schema public to service_role,authenticated,anon;grant select on public.workspace_members to service_role;");
-  await db.exec(await readFile('oracle-browser/queue-schema.sql','utf8'));
+  const schema=await readFile('oracle-browser/queue-schema.sql','utf8');
+  const migration=await readFile('supabase/migrations/20261210101628_oracle_browser_jobs.sql','utf8');
+  assert.equal(migration,schema);
+  await db.exec(migration);
   await db.exec(`insert into workspaces values('${workspace}'),('${otherWorkspace}');insert into workspace_members values('${workspace}','${user}','owner'),('${workspace}','${other}','analyst'),('${otherWorkspace}','${other}','owner');`);
   await db.exec('set role authenticated');
   await assert.rejects(()=>db.query('select * from oracle_browser_jobs'),/permission denied/);
