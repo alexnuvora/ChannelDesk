@@ -22,10 +22,10 @@ jobs:
       - name: Apply compatible security patches without lifecycle scripts
         run: |
           set -euo pipefail
-          npm pkg set dependencies.next=15.5.29 devDependencies.eslint-config-next=15.5.29 dependencies.zod=4.6.7
+          npm pkg set dependencies.next=15.5.29 devDependencies.eslint-config-next=15.5.29 dependencies.zod=4.6.7 overrides.postcss=8.5.23
           npm install --package-lock-only --ignore-scripts
           npm audit fix --package-lock-only --ignore-scripts || true
-          npm audit --audit-level=high
+          npm audit --audit-level=moderate
           npm audit --omit=dev --audit-level=moderate
           git diff --stat -- package.json package-lock.json
           node --input-type=module -e 'import fs from "node:fs";const x=JSON.parse(fs.readFileSync("package-lock.json","utf8"));for(const [k,v] of Object.entries(x.packages))if(/node_modules\/(next|zod|postcss|cross-spawn|minimatch)$/.test(k))console.log(k,v.version)'
@@ -68,11 +68,13 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = alexnuvora/ChannelDesk
           test "$GITHUB_REF" = refs/heads/ops/approved-releases
-          git -c http.extraHeader="AUTHORIZATION: bearer $GH_TOKEN" fetch origin refs/heads/ops/approved-releases
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c http.extraHeader="AUTHORIZATION: basic $auth" fetch origin refs/heads/ops/approved-releases
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           cp /tmp/channeldesk-patches/package.json /tmp/channeldesk-patches/package-lock.json .
           git add package.json package-lock.json
           git diff --cached --quiet && exit 0
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m 'Patch audited ChannelDesk dependencies and regenerate verified lockfile'
-          git -c http.extraHeader="AUTHORIZATION: bearer $GH_TOKEN" push origin HEAD:refs/heads/ops/approved-releases
+          git -c http.extraHeader="AUTHORIZATION: basic $auth" push origin HEAD:refs/heads/ops/approved-releases
           echo "PATCHED_COMMIT=$(git rev-parse HEAD)"
