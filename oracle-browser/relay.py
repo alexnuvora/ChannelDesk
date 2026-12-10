@@ -31,6 +31,28 @@ def post(token, payload):
             raise ValueError("oversize response")
         return json.loads(raw)
 
+def poll_delay(job, failures=0):
+    if failures:
+        return min(MAX_BACKOFF_SECONDS, IDLE_POLL_SECONDS * 2 ** min(failures - 1, 8))
+    return BUSY_POLL_SECONDS if job else IDLE_POLL_SECONDS
+
+def read_reply(conn, deadline):
+    raw = bytearray()
+    while len(raw) <= MAX_RESULT:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Browser response deadline exceeded")
+        conn.settimeout(remaining)
+        chunk = conn.recv(min(65536, MAX_RESULT + 1 - len(raw)))
+        if not chunk:
+            break
+        raw.extend(chunk)
+        if b"\n" in chunk:
+            break
+    if len(raw)>MAX_RESULT or not raw.endswith(b"\n"):
+        return {"ok":False,"error":"response_too_large"}
+    return json.loads(raw)
+
 def run_job(request):
     if not isinstance(request,dict) or set(request)!={"path","viewport","scrollY"}:
         raise ValueError("invalid inspection")
@@ -38,14 +60,12 @@ def run_job(request):
         raise ValueError("invalid inspection")
     message={"action":"public_inspect","url":"https://channel-desk-61xl.vercel.app"+request["path"],"viewport":request["viewport"],"scrollY":request["scrollY"]}
     with socket.socket(socket.AF_UNIX) as conn:
+        deadline = time.monotonic() + SOCKET_TIMEOUT_SECONDS
         conn.settimeout(SOCKET_TIMEOUT_SECONDS)
         conn.connect(SOCKET)
+        conn.settimeout(max(0.001, deadline-time.monotonic()))
         conn.sendall(json.dumps(message).encode()+b"\n")
-        with conn.makefile("rb") as reader:
-            raw=reader.readline(MAX_RESULT+1)
-            if len(raw)>MAX_RESULT or not raw.endswith(b"\n"):
-                return {"ok":False,"error":"response_too_large"}
-            result=json.loads(raw)
+        result=read_reply(conn,deadline)
     if len(result.get("screenshotJpegBase64",""))>1200000:
         return {"ok":False,"error":"response_too_large"}
     return result
@@ -69,11 +89,11 @@ def main():
                     result={"ok":False,"error":"relay_failed"}
                 post(token,{"action":"finish","id":job["id"],"leaseToken":job["leaseToken"],"result":result})
             failures = 0
-            delay = BUSY_POLL_SECONDS if job else IDLE_POLL_SECONDS
+            delay = poll_delay(job)
         except Exception:
             # No raw URLs, secrets, results, or request bodies in logs.
             failures = min(failures + 1, 8)
-            delay = min(MAX_BACKOFF_SECONDS, IDLE_POLL_SECONDS * 2 ** (failures - 1))
+            delay = poll_delay(None, failures)
             print("Relay operation unavailable; will retry polling",flush=True)
         time.sleep(delay)
 
