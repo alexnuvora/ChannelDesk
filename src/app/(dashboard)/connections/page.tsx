@@ -86,15 +86,15 @@ export default async function Connections({searchParams}:{searchParams:Promise<{
   ]):[{data:[]},{data:[]}];
   const connected=new Map((connections ?? []).map(c=>[c.network as Network,c.display_name]));
   const error=params.error ? (errorMessages[params.error] ?? (params.error.startsWith('tiktok_token_exchange_failed:') ? 'TikTok rejected the configured client credentials. Check the ChannelDesk TikTok Client Key and Client Secret, redeploy, then reconnect.' : params.error)) : null;
-  return <><div className="page-title"><div><p className="eyebrow">CONNECTIONS</p><h1>Social channels</h1><p className="muted">One place for the accounts ChannelDesk can publish to and measure.</p></div></div>
+  return <><div className="page-title"><div><h1>Social accounts</h1><p className="muted">Connect and manage the accounts you use.</p></div></div>
     {error && <p className="notice error" role="alert">{error}</p>}
     {params.connected && <p className="notice" role="status">{labels[params.connected as Network] ?? "Account"} connected successfully.</p>}
-    <div className="connection-grid">{NETWORKS.map(network=>{
+    <div className="connection-grid">{[...NETWORKS].sort((a,b)=>Number(connected.has(b))-Number(connected.has(a))).map(network=>{
       const account=connected.get(network);
       return <article className="panel connection" key={network}>
-        <div className="connection-title"><SocialIcon network={network}/><b>{labels[network]}</b></div><span>{account ? account : "Not connected"}</span>
-        {network==="facebook" && (connections||[]).filter(c=>c.network==="facebook").map(c=>{const granted=Array.isArray(c.scopes)?c.scopes:[];const missing=["pages_show_list","pages_manage_posts","pages_read_engagement"].filter(scope=>!granted.includes(scope));const engagement=["pages_read_user_content","pages_manage_engagement"].filter(scope=>!granted.includes(scope));return <div key={c.id}><b>{c.display_name}</b><p className="muted">{missing.length?"Publishing not authorised: "+missing.join(", "):"Publishing permissions granted"}</p><p className="muted">{engagement.length?"Comment access incomplete: "+engagement.join(", "):"Comment permissions granted"}</p></div>})}
-        {network==="facebook" && <p className="muted">Missing permissions must be enabled in the Meta Login for Business configuration, then granted by reconnecting. Facebook groups are not available via the public Groups API; <a href="https://www.facebook.com/groups/feed/" target="_blank" rel="noopener noreferrer">open groups in Facebook</a> to share manually.</p>}
+        <div className="connection-title"><SocialIcon network={network}/><b>{labels[network]}</b></div><span className={account?"cd-account-connected":"muted"}>{account ? "Connected" : "Not connected"}</span>{account&&<strong className="cd-account-name">{account}</strong>}
+        {network==="facebook" && (connections||[]).filter(c=>c.network==="facebook").map(c=>{const granted=Array.isArray(c.scopes)?c.scopes:[];const missing=["pages_show_list","pages_manage_posts","pages_read_engagement"].filter(scope=>!granted.includes(scope));const engagement=["pages_read_user_content","pages_manage_engagement"].filter(scope=>!granted.includes(scope));return <details key={c.id} className="cd-account-details"><summary>{c.display_name} — {missing.length?"Publishing access needed":engagement.length?"Limited comment access":"Permissions granted"}</summary><p className="muted">{missing.length?"Missing publishing permissions: "+missing.join(", "):"Publishing permissions granted"}</p><p className="muted">{engagement.length?"Missing comment permissions: "+engagement.join(", "):"Comment permissions granted"}</p></details>})}
+        {network==="facebook" && <details className="cd-account-details"><summary>Facebook connection help</summary><p className="muted">Reconnect to grant missing permissions. Your administrator may need to enable them in Meta. Group sharing is manual; <a href="/groups">manage groups</a>.</p></details>}
         {network==="youtube" ? <GoogleConnectButton workspaces={workspaces} label={account?"Reconnect YouTube":"Connect with Google"} /> :
           network==="tiktok" ? <TikTokConnectButton workspaces={workspaces} label={account?"Reconnect TikTok":"Connect TikTok"} /> :
           (network==="facebook"||network==="instagram") ? <MetaConnectButton workspaces={workspaces} label={account?"Reconnect Meta":"Connect Meta"} /> :
@@ -108,7 +108,7 @@ export default async function Connections({searchParams}:{searchParams:Promise<{
           account ? <span>Account linked; publishing adapter pending</span> : <button disabled>Coming next</button>}
       </article>
     })}</div>
-    {tiktokConnections.length>0 && <section className="cd-tiktok-section" aria-labelledby="cd-tiktok-title">
+    {tiktokConnections.length>0 && <details className="cd-group-details"><summary>TikTok account insights</summary><section className="cd-tiktok-section" aria-labelledby="cd-tiktok-title">
       <div className="cd-tiktok-heading"><div><p className="eyebrow">CONNECTED CHANNEL INSIGHTS</p><h2 id="cd-tiktok-title">TikTok profiles & videos</h2><p>Profile details and recent public videos from your connected accounts.</p></div><span className="cd-tiktok-count">{tiktokConnections.length} connected</span></div>
       <div className="cd-tiktok-accounts">
         {tiktokConnections.map(account=>{const profile=(tiktokProfiles||[]).find(p=>p.connection_id===account.id);const videos=(tiktokVideos||[]).filter(v=>v.connection_id===account.id);return <article key={account.id} className="cd-tiktok-account">
@@ -123,6 +123,6 @@ export default async function Connections({searchParams}:{searchParams:Promise<{
           <details className="cd-tiktok-permissions"><summary>Connected permissions</summary><p>{(account.scopes||[]).length?(account.scopes||[]).join(" · "):"No permission details available"}</p></details>
         </article>})}
       </div>
-    </section>}
+    </section></details>}
   </>;
 }
