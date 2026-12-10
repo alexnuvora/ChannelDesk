@@ -1,0 +1,37 @@
+name: Generate Oracle browser migration
+on:
+  push:
+    branches: [feat/remote-oracle-browser]
+    paths: ['.github/workflows/generate-oracle-browser-migration.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild supabase
+      - name: Generate migration with locked CLI (no remote credentials)
+        run: |
+          set -euo pipefail
+          test "$(grep '^project_id' supabase/config.toml)" = 'project_id = "zmwfyrqbgtvtuajbjnzm"'
+          npx --no-install supabase migration new oracle_browser_jobs
+          file="$(find supabase/migrations -maxdepth 1 -name '*_oracle_browser_jobs.sql')"
+          test -n "$file"
+          test -f "$file"
+          cp oracle-browser/queue-schema.sql "$file"
+          cmp oracle-browser/queue-schema.sql "$file"
+          echo "GENERATED_MIGRATION=$file"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oracle-browser-migration
+          path: supabase/migrations/*_oracle_browser_jobs.sql
+          if-no-files-found: error
