@@ -2,6 +2,7 @@ import Link from 'next/link';
 import {createClient} from '@/lib/supabase/server';
 import {chooseGroupWorkspace,groupEditorRoles,loadGroupPosts} from '@/lib/group-publications';
 import {logFailure} from '@/lib/config';
+import {FacebookSetup} from './facebook-setup';
 import {GroupSharingClient} from './group-sharing-client';
 
 export default async function GroupSharingPage({searchParams}:{searchParams:Promise<{workspace?:string}>}){
@@ -24,5 +25,5 @@ export default async function GroupSharingPage({searchParams}:{searchParams:Prom
  let result;
  try{result=await loadGroupPosts(s,user.id,member.workspace_id);}
  catch(e){logFailure('groups.publications.failed',e);return <>{header}{workspacePicker}<p role="alert" className="notice error">Facebook publications could not be loaded. Refresh and try again. No posts have been changed.</p></>;}
- return <>{header}{workspacePicker}<p className="muted" role="status">{result.pageCount} Facebook Page connections · {result.posts.length} confirmed published posts</p>{!result.pageCount&&<p className="notice">No Facebook Page connections were found in this workspace. Verify you are signed in to the same ChannelDesk account used for publishing, or <Link href="/connections">check connected accounts</Link>.</p>}{result.pageCount>0&&!result.posts.length&&<p className="notice">No confirmed Facebook delivery records were found in this workspace. Check your <Link href="/planner">content calendar</Link> and account.</p>}<GroupSharingClient key={user.id+':'+member.workspace_id} storageKey={'channeldesk:group-sharing:v1:'+user.id+':'+member.workspace_id} posts={result.posts}/></>;
+ return <>{header}{workspacePicker}{member.role==='owner'&&<FacebookSetup workspaceId={member.workspace_id}/>}<p className="muted" role="status">{result.pageCount} Facebook Page connections · {result.posts.length} confirmed published posts</p>{!result.pageCount&&<p className="notice">No Facebook Page connections were found in this workspace. Verify you are signed in to the same ChannelDesk account used for publishing, or <Link href="/connections">check connected accounts</Link>.</p>}{result.pageCount>0&&!result.posts.length&&<p className="notice">No confirmed Facebook delivery records were found in this workspace. Check your <Link href="/planner">content calendar</Link> and account.</p>}<GroupSharingClient key={user.id+':'+member.workspace_id} storageKey={'channeldesk:group-sharing:v1:'+user.id+':'+member.workspace_id} posts={result.posts}/></>;
 }
