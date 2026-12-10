@@ -8,10 +8,21 @@ export function groupUrl(raw:string):string|null{
  try{
   const u=new URL(raw.trim());
   if(u.protocol!=='https:'||u.username||u.password||u.port||!fbHosts.has(u.hostname))return null;
+  // Facebook's mobile app commonly copies a case-sensitive group share link.
+  // Only retain the exact Facebook group-share path; never resolve it server-side.
+  const shared=u.pathname.match(/^\/share\/g\/([A-Za-z0-9_-]{6,160})\/?$/);
+  if(shared)return 'https://www.facebook.com/share/g/'+shared[1]+'/';
   const match=u.pathname.match(/^\/groups\/([A-Za-z0-9._-]{1,160})\/?$/);
   if(!match||['feed','discover','joins','create','search','your_groups','notifications'].includes(match[1].toLowerCase())||!/[A-Za-z0-9]/.test(match[1]))return null;
   return 'https://www.facebook.com/groups/'+match[1].toLowerCase()+'/';
  }catch{return null;}
+}
+const shortGroup=(url:string)=>url.startsWith('https://www.facebook.com/share/g/');
+const normalName=(name:string)=>name.trim().replace(/\s+/g,' ').toLowerCase();
+// A short link is not a stable group ID. Conservatively treat matching names
+// as duplicates when either record uses a share link, until reviewed manually.
+export function sameShareGroup(a:Pick<ShareGroup,'url'|'name'>,b:Pick<ShareGroup,'url'|'name'>){
+ return a.url===b.url||((shortGroup(a.url)||shortGroup(b.url))&&normalName(a.name)===normalName(b.name));
 }
 export function facebookPostUrl(externalId:string):string|null{
  if(/^\d{1,30}_\d{1,30}$/.test(externalId)){const [page,post]=externalId.split('_');return 'https://www.facebook.com/'+page+'/posts/'+post;}
@@ -25,7 +36,7 @@ export function enqueueShare(state:ShareState,post:SharePost,groupUrls:string[],
   if(!group.approved||groupUrl(group.url)!==group.url||!groupUrls.includes(group.url))continue;
   // Use the source permalink rather than a local publication record to prevent duplicate shares.
   const id=post.url+'|'+group.url;
-  if(existing.has(id))continue;
+  if(existing.has(id)||[...state.queue,...added].some(item=>item.post.url===post.url&&sameShareGroup(group,{url:item.groupUrl,name:item.groupName})))continue;
   existing.add(id);added.push({id,post,groupUrl:group.url,groupName:group.name,status:'pending',updatedAt:now});
  }
  return {...state,queue:[...state.queue,...added]};
