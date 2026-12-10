@@ -6,7 +6,6 @@ import re
 import time
 import uuid
 import urllib.request
-import urllib.error
 from pathlib import Path
 from urllib.parse import urlsplit
 from cryptography.hazmat.primitives import hashes, serialization
@@ -57,6 +56,8 @@ def allowed_url(url,navigation=False):
         h=p.hostname or ""
         if p.scheme!="https" or p.username or p.password or p.port not in (None,443):
             return False
+        if navigation:
+            return h in {"facebook.com","www.facebook.com","m.facebook.com","web.facebook.com","mbasic.facebook.com","accountscenter.facebook.com","auth.facebook.com"}
         if h=="facebook.com" or h.endswith(".facebook.com"):
             return True
         return not navigation and (h=="fbcdn.net" or h.endswith(".fbcdn.net") or h=="fbsbx.com" or h.endswith(".fbsbx.com"))
@@ -163,8 +164,10 @@ class Setup:
         if not allowed_url(self.page.url,True):
             raise RuntimeError("Unexpected navigation")
         raw=self.page.screenshot(type="jpeg",quality=58,timeout=10000,animations="disabled")
-        if len(raw)>850000:raise ValueError("oversize screenshot")
-        return encrypt(self.key,self.sid,self.seq,"frame",raw)
+        if len(raw)>600000:raise ValueError("oversize screenshot")
+        # Never send query strings or URL fragments; show the verified provider origin.
+        clear=json.dumps({"origin":"https://"+urlsplit(self.page.url).hostname,"jpeg":base64.b64encode(raw).decode("ascii")},separators=(",",":")).encode()
+        return encrypt(self.key,self.sid,self.seq,"frame",clear)
     def run(self,job):
         if job["kind"]=="start":return "ready",self.start(job)
         if self.sid!=canon_id(job["id"]) or self.owner!=job["owner"] or self.workspace!=job["workspace"] or self.expired() or job["seq"]!=self.seq+1:
