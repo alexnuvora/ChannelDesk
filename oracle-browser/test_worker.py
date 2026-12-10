@@ -1,5 +1,5 @@
 import unittest
-from worker import allowed_url, validate, redirect_destination, public_destination
+from worker import allowed_url, validate, redirect_destination, public_destination, public_resource
 
 class ValidationTests(unittest.TestCase):
     def test_allowed(self):
@@ -29,6 +29,15 @@ class ValidationTests(unittest.TestCase):
         for target in ["//evil.test/login","https://169.254.169.254","https://channel-desk-61xl.vercel.app.evil.test/login","/api/oauth","/login?token=x","/login#token","/\\evil.test","javascript:alert(1)",None]:
             self.assertIsNone(redirect_destination(base,target),target)
         self.assertFalse(public_destination(base+"?token=123"))
+
+    def test_public_resource_policy(self):
+        base="https://channel-desk-61xl.vercel.app"
+        self.assertTrue(public_resource(base+"/login",True))
+        self.assertTrue(public_resource(base+"/_next/static/app.js",False))
+        self.assertFalse(public_resource(base+"/api/scheduler",False))
+        self.assertFalse(public_resource(base+"/auth/callback",True))
+        self.assertFalse(public_resource(base+"/_next/static/app.js",True))
+        self.assertFalse(public_resource("https://evil.test/_next/static/app.js",False))
 
     def test_health(self):
         self.assertEqual(validate({"action":"health"}),("health",None,None))
