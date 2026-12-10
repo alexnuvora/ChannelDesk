@@ -21,5 +21,11 @@ begin
  if has_table_privilege('authenticated','public.approval_requests','update') or has_table_privilege('authenticated','public.analytics_snapshots','insert') then raise exception 'Provider/approval writes must be server controlled';end if;
  if has_function_privilege('authenticated','public.schedule_planner_publication(uuid,uuid,uuid,uuid,jsonb,timestamptz,text,text)','execute') or has_function_privilege('anon','public.consume_scheduler_ticket(text)','execute') then raise exception 'Planner functions must be server only';end if;
  if not exists(select 1 from pg_class where oid='public.scheduler_tickets'::regclass and relrowsecurity) then raise exception 'Scheduler tickets need RLS';end if;
+ if to_regclass('public.oracle_browser_jobs') is null then raise exception 'Oracle browser queue migration missing'; end if;
+ if not exists(select 1 from pg_class where oid='public.oracle_browser_jobs'::regclass and relrowsecurity) then raise exception 'Oracle browser queue must use RLS';end if;
+ foreach t in array array['anon','authenticated'] loop
+  if has_table_privilege(t,'public.oracle_browser_jobs','select,insert,update,delete') or has_function_privilege(t,'public.enqueue_oracle_browser_job(uuid,uuid,jsonb)','execute') or has_function_privilege(t,'public.claim_oracle_browser_job()','execute') or has_function_privilege(t,'public.cleanup_oracle_browser_jobs()','execute') or has_function_privilege(t,'public.finish_oracle_browser_job(uuid,uuid,jsonb)','execute') then raise exception 'Browser queue must remain server-only';end if;
+ end loop;
+ if not has_table_privilege('service_role','public.oracle_browser_jobs','select,insert,update,delete') or not has_function_privilege('service_role','public.enqueue_oracle_browser_job(uuid,uuid,jsonb)','execute') or not has_function_privilege('service_role','public.claim_oracle_browser_job()','execute') or not has_function_privilege('service_role','public.finish_oracle_browser_job(uuid,uuid,jsonb)','execute') or not has_function_privilege('service_role','public.cleanup_oracle_browser_jobs()','execute') then raise exception 'Oracle browser server grants missing';end if;
 end $$;
 select 'ChannelDesk schema and access checks passed' as verification;

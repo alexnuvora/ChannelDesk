@@ -29,6 +29,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: python3 -m unittest discover -s oracle-browser -p 'test_*.py'
-      - run: python3 -m py_compile oracle-browser/worker.py oracle-browser/client.py
+      - run: python3 -m py_compile oracle-browser/worker.py oracle-browser/client.py oracle-browser/relay.py
       - name: Reject high or critical dependency vulnerabilities
         run: npm audit --audit-level=high
