@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 HOSTS = frozenset({"channel-desk-61xl.vercel.app"})
 VIEWPORTS = {"mobile": {"width": 390, "height": 844}, "desktop": {"width": 1440, "height": 900}}
+PUBLIC_PATHS = {"/", "/login", "/groups", "/planner", "/connections"}
 MAX_REQUEST = 8192
 MAX_RESPONSE = 8 * 1024 * 1024
 
@@ -24,24 +25,39 @@ def allowed_url(value):
         return False
 
 def validate(request):
-    if not isinstance(request, dict) or request.keys() - {"action", "url", "viewport"}:
+    if not isinstance(request, dict) or request.keys() - {"action", "url", "viewport", "scrollY"}:
         raise ValueError("Invalid request")
     action = request.get("action")
     if action == "health" and set(request) == {"action"}:
         return action, None, None
-    if action == "inspect" and allowed_url(request.get("url")) and request.get("viewport") in VIEWPORTS:
+    if action == "public_inspect" and set(request) == {"action", "url", "viewport", "scrollY"} and allowed_url(request.get("url")) and request.get("viewport") in VIEWPORTS:
+        parsed = urlsplit(request["url"])
+        if parsed.path in PUBLIC_PATHS and not parsed.query and not parsed.fragment and type(request["scrollY"]) is int and 0 <= request["scrollY"] <= 4000:
+            return action, request["url"], VIEWPORTS[request["viewport"]]
+    if action == "inspect" and set(request) == {"action", "url", "viewport"} and allowed_url(request.get("url")) and request.get("viewport") in VIEWPORTS:
         return action, request["url"], VIEWPORTS[request["viewport"]]
     raise ValueError("Unsupported action, viewport or URL")
 
-def inspect(url, viewport, state):
+def inspect(url, viewport, state, public=False, scroll_y=0):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         # No remote debugging port, no arbitrary scripts or shared Vorlen profile.
-        context = p.chromium.launch_persistent_context(
-            str(state / "profile"), channel="chromium", headless=True,
-            chromium_sandbox=True, viewport=viewport, service_workers="block",
-            accept_downloads=False, args=["--disable-dev-shm-usage"], timeout=30000,
-        )
+        browser = None
+        if public:
+            # Remote inspections must never inherit the local persistent profile.
+            browser = p.chromium.launch(channel="chromium", headless=True,
+                chromium_sandbox=True, args=["--disable-dev-shm-usage"], timeout=30000)
+            try:
+                context = browser.new_context(viewport=viewport, service_workers="block", accept_downloads=False)
+            except Exception:
+                browser.close()
+                raise
+        else:
+            context = p.chromium.launch_persistent_context(
+                str(state / "profile"), channel="chromium", headless=True,
+                chromium_sandbox=True, viewport=viewport, service_workers="block",
+                accept_downloads=False, args=["--disable-dev-shm-usage"], timeout=30000,
+            )
         try:
             # First release is intentionally scoped to ChannelDesk, including subresources.
             def route(r):
@@ -59,6 +75,8 @@ def inspect(url, viewport, state):
             response = page.goto(url, wait_until="domcontentloaded", timeout=25000)
             if not allowed_url(page.url):
                 raise RuntimeError("Unexpected navigation")
+            if scroll_y:
+                page.evaluate("(y) => window.scrollTo(0, y)", scroll_y)
             metrics = page.evaluate("() => ({width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth})")
             screenshot = page.screenshot(type="jpeg", quality=65, timeout=12000)
             return {"ok": True, "httpStatus": response.status if response else None,
@@ -66,7 +84,11 @@ def inspect(url, viewport, state):
                     "viewport": metrics, "horizontalOverflow": metrics["scrollWidth"] > metrics["width"],
                     "screenshotJpegBase64": base64.b64encode(screenshot).decode("ascii")}
         finally:
-            context.close()
+            try:
+                context.close()
+            finally:
+                if browser:
+                    browser.close()
 
 def dispatch(request, state):
     action, url, viewport = validate(request)
@@ -75,7 +97,7 @@ def dispatch(request, state):
         with sync_playwright() as p:
             return {"ok": True, "chromiumExecutablePresent": Path(p.chromium.executable_path).is_file(),
                     "viewports": VIEWPORTS, "authenticationBootstrap": "not-configured"}
-    return inspect(url, viewport, state)
+    return inspect(url, viewport, state, public=action == "public_inspect", scroll_y=request.get("scrollY", 0))
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
