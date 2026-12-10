@@ -6,7 +6,7 @@ import re
 import time
 import uuid
 import urllib.request
-from datetime import datetime, timezone
+import urllib.error
 from pathlib import Path
 from urllib.parse import urlsplit
 from cryptography.hazmat.primitives import hashes, serialization
@@ -215,7 +215,8 @@ def main():
                     response=request(token,{"action":"finish","id":job["id"],"lease":job["lease"],"seq":job["seq"],"state":result,"frame":frame})
                     if not response.get("accepted"):raise RuntimeError("finish rejected")
                 except Exception:
-                    if result=="saved":vault.remove(job["id"])
+                    # A lost acknowledgement may mean the DB already accepted the save.
+                    # Reconcile on the next successful claim; never retry the input.
                     browser.close()
                     raise
                 if result!="ready":browser.close()
