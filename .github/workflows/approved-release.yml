@@ -32,6 +32,7 @@ jobs:
       - run: npm run build
       - run: npm audit --audit-level=high
       - run: python3 -m unittest discover -s oracle-browser -p 'test_*.py'
+      - run: python3 -m py_compile oracle-browser/worker.py oracle-browser/client.py oracle-browser/relay.py
   stage:
     needs: verify
     if: github.ref == 'refs/heads/main' && github.sha == inputs.approved_sha
