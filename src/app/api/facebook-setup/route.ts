@@ -19,6 +19,11 @@ export async function POST(request:Request){
   if(c.action==='config')return reply({publicKey:key});
   if(c.action!=='revoke'&&!key)return reply({error:'Remote setup is not configured'},503);
   const a=admin();
+  if(c.action==='current'){
+   const {error:cleanup}=await a.rpc('cleanup_facebook_setup');if(cleanup)throw cleanup;
+   const {data,error}=await a.from('facebook_setup_sessions').select('id,state,seq,expires_at').eq('workspace_id',c.workspaceId).eq('user_id',user.id).in('state',['queued','running','ready','saved']).order('created_at',{ascending:false}).limit(1).maybeSingle();
+   if(error)throw error;return reply({session:data});
+  }
   if(c.action==='start'){
    const {error}=await a.rpc('start_facebook_setup',{p_id:c.id,p_workspace:c.workspaceId,p_user:user.id,p_wrapped:c.wrappedKey});
    if(error)return reply({error:'Browser is busy or setup limit reached'},409);
