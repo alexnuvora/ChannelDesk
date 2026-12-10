@@ -1,0 +1,73 @@
+name: Read-only staged ChannelDesk smoke test
+on:
+  push:
+    branches: [ops/staged-release-smoke-87caa4e]
+    paths: ['.github/workflows/staged-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check staged HTTP access before browser installation
+        run: |
+          set -euo pipefail
+          code="$(curl --max-time 20 -sS -o /tmp/staged.html -w '%{http_code}' https://channel-desk-61xl-iilhbwm8f-talent-flow3.vercel.app/login)"
+          echo "STAGED_LOGIN_HTTP=$code"
+          if [ "$code" != 200 ]; then
+            if grep -qi 'Vercel Authentication\|Authentication Required\|vercel.com/login' /tmp/staged.html; then echo VERCEL_PROTECTION_PRESENT; fi
+            exit 1
+          fi
+      - name: Install isolated test browser
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          npx --no-install playwright install chromium
+      - name: Verify public routes and authentication boundaries at two viewports
+        working-directory: ${{ runner.temp }}
+        run: |
+          cat > staged-smoke.cjs <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const base='https://channel-desk-61xl-iilhbwm8f-talent-flow3.vercel.app';
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            let failures=0;
+            try{
+              for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
+                const context=await browser.newContext({viewport,isMobile:viewport.width===390,deviceScaleFactor:1,hasTouch:viewport.width===390});
+                await context.route('**/*',async r=>{
+                  const req=r.request(),u=new URL(req.url());
+                  if(u.origin!==base||!['GET','HEAD'].includes(req.method()))return r.abort();
+                  return r.continue();
+                });
+                const page=await context.newPage();
+                const errors=[];
+                const failedAssets=[];
+                page.on('pageerror',e=>errors.push(e.name));
+                page.on('response',r=>{if(r.url().startsWith(base+'/_next/static/')&&r.status()>=400)failedAssets.push(r.status());});
+                for(const path of ['/','/login','/groups','/planner','/connections']){
+                  try{
+                    const response=await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:20000});
+                    await page.waitForLoadState('load',{timeout:10000}).catch(()=>{});
+                    const m=await page.evaluate(()=>({path:location.pathname,origin:location.origin,title:document.title,width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,forms:document.forms.length,email:!!document.querySelector('input[type=email],input[name=email]'),password:!!document.querySelector('input[type=password]'),bodyLength:document.body.innerText.length}));
+                    const status=response?.status();
+                    console.log('PAGE_CHECK '+JSON.stringify({viewport,path,status,...m,pageErrors:errors.length,failedAssets:failedAssets.length}));
+                    assert.equal(status,200);assert.equal(m.origin,base);assert.match(m.title,/ChannelDesk/i);assert.ok(m.scrollWidth<=m.width+1,'horizontal overflow');assert.ok(m.bodyLength>20);assert.equal(errors.length,0);assert.equal(failedAssets.length,0);
+                    if(path==='/login'||['/groups','/planner','/connections'].includes(path)){assert.equal(m.path,'/login');assert.ok(m.email,'missing login input');}
+                  }catch(e){failures++;console.log('CHECK_FAILED '+path+' '+viewport.width+' '+e.message.slice(0,300));}
+                }
+                await context.close();
+              }
+              const response=await fetch(base+'/api/oracle-browser',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'claim'}),redirect:'manual'});
+              console.log('UNAUTHENTICATED_RELAY_HTTP='+response.status);
+              assert.ok([401,403].includes(response.status),'unauthenticated relay must reject');
+            }finally{await browser.close();}
+            if(failures)process.exitCode=1;
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          node staged-smoke.cjs
