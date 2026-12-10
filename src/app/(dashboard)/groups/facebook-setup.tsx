@@ -20,12 +20,14 @@ async function decryptFrame(key:CryptoKey,id:string,seq:number,frame:string){
 }
 export function FacebookSetup({workspaceId}:{workspaceId:string}){
  const [session,setSession]=useState<Session|null>(null),[publicKey,setPublicKey]=useState<string|null>(null),[frame,setFrame]=useState<string|null>(null),[origin,setOrigin]=useState(''),[error,setError]=useState(''),[working,setWorking]=useState(false),[confirmed,setConfirmed]=useState(false),[loaded,setLoaded]=useState(false),[ownsKey,setOwnsKey]=useState(false);
- const key=useRef<CryptoKey|null>(null),guard=useRef(false),input=useRef<HTMLInputElement>(null),frameRef=useRef<string|null>(null),pending=useRef<{seq:number;until:number}|null>(null);
+ const key=useRef<CryptoKey|null>(null),guard=useRef(false),input=useRef<HTMLInputElement>(null),frameRef=useRef<string|null>(null),displayedFrame=useRef<{id:string;seq:number}|null>(null),pending=useRef<{seq:number;until:number}|null>(null);
  async function api(body:Record<string,unknown>){
   const r=await fetch('/api/facebook-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,workspaceId}),cache:'no-store'});
   const data=await r.json();if(!r.ok)throw new Error(typeof data.error==='string'?data.error:'Setup request failed');return data;
  }
- function clearFrame(){if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=null;setFrame(null);setOrigin('');}
+ function clearFrame(){frameRef.current=null;displayedFrame.current=null;setFrame(null);setOrigin('');}
+ // Release the previous object URL only after React commits its replacement.
+ useEffect(()=>()=>{if(frame)URL.revokeObjectURL(frame);},[frame]);
  useEffect(()=>{
   let alive=true;
   (async()=>{try{
@@ -33,7 +35,7 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
    const c=await call('config');if(!alive)return;setPublicKey(c.publicKey);
    if(c.publicKey){const s=await call('current');if(alive)setSession(s.session);}
   }catch{if(alive)setError('Could not check the remote browser. Refresh to try again.');}finally{if(alive)setLoaded(true);}})();
-  return()=>{alive=false;key.current=null;if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=null;};
+  return()=>{alive=false;key.current=null;frameRef.current=null;displayedFrame.current=null;pending.current=null;};
  },[workspaceId]);
  useEffect(()=>{
   if(!session||!ownsKey||!['queued','running','ready'].includes(session.state))return;
@@ -45,10 +47,13 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
    if(pending.current&&s.seq<pending.current.seq&&Date.now()<pending.current.until){timer=setTimeout(poll,1800);return;}
    if(pending.current&&s.seq>=pending.current.seq)pending.current=null;
    if(s.state==='ready'&&s.frame&&key.current){
-    const view=await decryptFrame(key.current,id,s.seq,s.frame);
-    if(!alive){URL.revokeObjectURL(view.url);return;}
-    if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=view.url;setFrame(view.url);setOrigin(view.origin);
-   }else if(!['queued','running','ready'].includes(s.state)){if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=null;setFrame(null);key.current=null;setOwnsKey(false);}
+    // Keep the last image until a genuinely new frame has been decrypted.
+    if(displayedFrame.current?.id!==id||displayedFrame.current.seq!==s.seq){
+     const view=await decryptFrame(key.current,id,s.seq,s.frame);
+     if(!alive||(pending.current&&s.seq<pending.current.seq)){URL.revokeObjectURL(view.url);if(alive)timer=setTimeout(poll,600);return;}
+     displayedFrame.current={id,seq:s.seq};frameRef.current=view.url;setFrame(view.url);setOrigin(view.origin);
+    }
+   }else if(!['queued','running','ready'].includes(s.state)){clearFrame();key.current=null;setOwnsKey(false);}
    setSession(s);if(pending.current&&s.seq<pending.current.seq){pending.current=null;setError('Previous action was not acknowledged. Review the current view before trying again.');}else setError('');
    if(['queued','running','ready'].includes(s.state))timer=setTimeout(poll,s.state==='ready'?5000:1800);
   }catch{if(alive){setError('Remote connection interrupted. Checking again; do not repeat the previous action.');timer=setTimeout(poll,3500);}}};
@@ -73,7 +78,7 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   const id=session.id,seq=session.seq+1;
   try{
    const command=await encrypt(key.current,id,seq,action);
-   pending.current={seq,until:Date.now()+15000};clearFrame();setSession({...session,state:'queued',seq,frame:null});
+   pending.current={seq,until:Date.now()+15000};setSession({...session,state:'queued',seq,frame:null});
    await api({action:'step',id,seq,kind:action.op==='save'?'save':'step',command});
   }catch{setError('Action acknowledgement unavailable. Checking current state; do not repeat it.');}
   finally{guard.current=false;setWorking(false);}
@@ -84,21 +89,22 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   catch{setError('Could not disconnect. Reload and check session status.');}finally{guard.current=false;setWorking(false);}
  }
  const active=session&&['queued','running','ready','saved'].includes(session.state);
- const enabled=session?.state==='ready'&&ownsKey&&!!frame&&!working;
+ const enabled=session?.state==='ready'&&ownsKey&&!!frame&&!working&&displayedFrame.current?.id===session.id&&displayedFrame.current.seq===session.seq;
+ const updating=!!frame&&!enabled;
  return <section className="panel">
   <div className="panelhead"><h2><Monitor size={19}/> Facebook browser connection</h2><span className="muted">{session?.state==='saved'?'Session saved':active?'Setup in progress':publicKey?'Not connected':'Not enabled'}</span></div>
   <p>Open a private remote browser and sign in directly to Facebook. Complete any verification yourself. ChannelDesk does not request your Facebook password or cookies as account settings. Browser inputs and images use an encrypted transport; saved sessions stay on Oracle.</p>
   <p className="muted"><Lock size={14}/> Manual sign-in only. Automatic posting is not enabled. Setup expires after 15 minutes; saved session expires after 24 hours.</p>
   {error&&<p role="alert" className="notice error">{error}</p>}
   {!loaded?<p>Checking connection…</p>:!publicKey?<p className="notice">The private Oracle sign-in worker is not configured yet.</p>:!active?<button className="button" type="button" onClick={start} disabled={working}>Connect Facebook</button>:session?.state==='saved'?<><p role="status">Browser session saved on Oracle. This does not confirm permission to publish automatically.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Disconnect and delete session</button></>:!ownsKey?<><p className="notice">This setup was opened in another tab or interrupted. Cancel it and begin a new session.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Cancel previous setup</button></>:<>
-   <p role="status">{enabled?'Remote Facebook browser ready':'Waiting for the remote browser…'}</p>
+   <p role="status" style={{minHeight:'1.5em'}}>{enabled?'Remote Facebook browser ready':updating?'Updating remote browser…':'Waiting for the remote browser…'}</p>
    {frame&&<p className="muted"><Lock size={14}/> {origin} · Private remote browser</p>}
-   {frame&&<button type="button" aria-label="Click the remote Facebook browser at the desired position" disabled={!enabled} style={{display:'block',padding:0,border:0,width:'100%',background:'transparent',lineHeight:0,cursor:'crosshair'}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();if(e.detail===0)return;void step({op:'click',x:Math.max(0,Math.min(959,Math.floor((e.clientX-r.left)/r.width*960))),y:Math.max(0,Math.min(699,Math.floor((e.clientY-r.top)/r.height*700)))});}}>
+   {frame&&<button type="button" aria-label="Click the remote Facebook browser at the desired position" disabled={!enabled} aria-busy={updating} style={{display:'block',padding:0,border:0,width:'100%',background:'transparent',lineHeight:0,opacity:1,cursor:enabled?'crosshair':'wait'}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();if(e.detail===0)return;void step({op:'click',x:Math.max(0,Math.min(959,Math.floor((e.clientX-r.left)/r.width*960))),y:Math.max(0,Math.min(699,Math.floor((e.clientY-r.top)/r.height*700)))});}}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={frame} alt="Private remote Facebook browser. Select the desired field, then enter text using the controls below." style={{width:'100%',height:'auto',aspectRatio:'960 / 700',display:'block'}}/>
    </button>}
-   <label>Type into the focused field<input ref={input} type="password" autoComplete="off" spellCheck={false} maxLength={1000} disabled={!enabled} placeholder="Private text — sent to remote browser"/></label>
-   <button type="button" className="button" disabled={!enabled} onClick={()=>{const value=input.current?.value||'';if(input.current)input.current.value='';if(value)void step({op:'text',text:value});}}>Send text</button>
+   <div style={{display:'flex',flexDirection:'column',gap:8,marginTop:12}}><label style={{display:'flex',flexDirection:'column',gap:6}}>Type into the focused field<input ref={input} type="password" autoComplete="off" spellCheck={false} maxLength={1000} disabled={!enabled} placeholder="Private text — sent to remote browser" style={{width:'100%',minWidth:0,minHeight:44,fontSize:16}}/></label>
+   <button type="button" className="button" style={{minHeight:44,width:'100%'}} disabled={!enabled} onClick={()=>{const value=input.current?.value||'';if(input.current)input.current.value='';if(value)void step({op:'text',text:value});}}>Send text</button></div>
    <div className="planner-export-actions">{['Tab','Shift+Tab','Enter','Backspace','Escape','ArrowDown','ArrowUp'].map(k=><button type="button" key={k} className="secondary-button" disabled={!enabled} onClick={()=>step({op:'key',key:k})}>{k}</button>)}<button type="button" className="secondary-button" disabled={!enabled} onClick={()=>step({op:'scroll',dy:450})}>Scroll down</button><button type="button" className="secondary-button" disabled={!enabled} onClick={()=>step({op:'scroll',dy:-450})}>Scroll up</button><button type="button" className="secondary-button" disabled={!enabled} onClick={()=>step({op:'refresh'})}><RefreshCw size={14}/> Refresh view</button></div>
    <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I have signed in and verified the correct Facebook account in the remote browser.</label>
    <div className="planner-export-actions"><button type="button" className="button" disabled={!enabled||!confirmed} onClick={()=>step({op:'save'})}>Save browser session</button><button type="button" className="secondary-button" onClick={revoke} disabled={working}>Cancel setup</button></div>
