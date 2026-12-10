@@ -45,6 +45,19 @@ def public_destination(url):
     parsed = urlsplit(url)
     return parsed.path in PUBLIC_PATHS and not parsed.query and not parsed.fragment
 
+def public_resource(url, navigation):
+    if not allowed_url(url):
+        return False
+    if navigation:
+        return public_destination(url)
+    parsed = urlsplit(url)
+    # Public inspections need page bundles and images, not application APIs.
+    if parsed.path.startswith("/_next/static/"):
+        return True
+    if parsed.path == "/favicon.ico":
+        return True
+    return parsed.path in {"/oauth.css", "/logo.svg", "/logo.png", "/robots.txt"}
+
 def redirect_destination(source, location):
     if not isinstance(location, str) or not location or any(ord(c)<32 for c in location) or "\\" in location:
         return None
@@ -83,6 +96,9 @@ def inspect(url, viewport, state, public=False, scroll_y=0):
                     return
                 if not public:
                     r.continue_()
+                    return
+                if not public_resource(request.url, request.is_navigation_request()):
+                    r.abort()
                     return
                 # Playwright only routes the initial URL in a redirect chain.
                 # Fetch with zero redirects and never give Chromium a redirect response.
