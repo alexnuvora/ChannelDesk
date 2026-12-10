@@ -38,7 +38,7 @@ export async function GET(req:Request){
   const db=admin();let connected=0;
   for(const page of pages.data){
    if(typeof page.id!=='string'||typeof page.access_token!=='string')continue;
-   const fbScopes=['pages_show_list','pages_manage_posts','pages_read_engagement','pages_read_user_content','read_insights'].filter(x=>scopes.has(x));
+   const fbScopes=['pages_show_list','pages_manage_posts','pages_read_engagement','pages_read_user_content','pages_manage_engagement','read_insights'].filter(x=>scopes.has(x));
    const {error:pageError}=await db.from('social_connections').upsert({workspace_id:workspaceId,network:'facebook',external_account_id:page.id,display_name:page.name||'Facebook Page',token_ciphertext:encrypt(page.access_token),scopes:fbScopes,active:true},{onConflict:'workspace_id,network,external_account_id'});
    if(pageError)throw pageError;connected++;
    if(page.instagram_business_account?.id&&scopes.has('instagram_basic')){
