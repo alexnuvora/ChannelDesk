@@ -27,5 +27,10 @@ begin
   if has_table_privilege(t,'public.oracle_browser_jobs','select,insert,update,delete') or has_function_privilege(t,'public.enqueue_oracle_browser_job(uuid,uuid,jsonb)','execute') or has_function_privilege(t,'public.claim_oracle_browser_job()','execute') or has_function_privilege(t,'public.cleanup_oracle_browser_jobs()','execute') or has_function_privilege(t,'public.finish_oracle_browser_job(uuid,uuid,jsonb)','execute') then raise exception 'Browser queue must remain server-only';end if;
  end loop;
  if not has_table_privilege('service_role','public.oracle_browser_jobs','select,insert,update,delete') or not has_function_privilege('service_role','public.enqueue_oracle_browser_job(uuid,uuid,jsonb)','execute') or not has_function_privilege('service_role','public.claim_oracle_browser_job()','execute') or not has_function_privilege('service_role','public.finish_oracle_browser_job(uuid,uuid,jsonb)','execute') or not has_function_privilege('service_role','public.cleanup_oracle_browser_jobs()','execute') then raise exception 'Oracle browser server grants missing';end if;
-end $$;
+ if not exists(select 1 from pg_class where oid='public.facebook_setup_sessions'::regclass and relrowsecurity) then raise exception 'Private setup must have RLS';end if;
+ foreach t in array array['anon','authenticated'] loop
+  if has_table_privilege(t,'public.facebook_setup_sessions','select,insert,update,delete') or has_function_privilege(t,'public.start_facebook_setup(uuid,uuid,uuid,text)','execute') or has_function_privilege(t,'public.claim_facebook_setup()','execute') or has_function_privilege(t,'public.queue_facebook_setup_step(uuid,uuid,uuid,integer,text,text)','execute') or has_function_privilege(t,'public.finish_facebook_setup(uuid,uuid,integer,text,text)','execute') or has_function_privilege(t,'public.revoke_facebook_setup(uuid,uuid,uuid)','execute') or has_function_privilege(t,'public.cleanup_facebook_setup()','execute') then raise exception 'Facebook setup queue must be server only';end if;
+ end loop;
+ if not has_table_privilege('service_role','public.facebook_setup_sessions','select,insert,update,delete') or not has_function_privilege('service_role','public.claim_facebook_setup()','execute') then raise exception 'Private setup service grants missing';end if;
+end $;
 select 'ChannelDesk schema and access checks passed' as verification;
