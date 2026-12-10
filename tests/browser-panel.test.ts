@@ -24,7 +24,12 @@ test('MCP panel never reads private session images or encrypted command material
  assert.match(source,/assertWorkspaceAccess\(userId,workspaceId\)/);
  assert.match(source,/getBrowserInspection\(userId,workspaceId,jobId\)/);
  assert.match(source,/automaticGroupPosting:false/);
- assert.doesNotMatch(source,/\.rpc\(|\.insert\(|\.update\(|\.delete\(/);
+ // The HTML client uses Map.delete() to clear pending requests; only the server implementation accesses the database.
+ const boundary=source.indexOf('export const browserPanelHtml=');
+ assert.ok(boundary>0,'Expected a separate browser HTML declaration');
+ const serverSource=source.slice(0,boundary);
+ assert.doesNotMatch(serverSource,/\.\s*(?:rpc|insert|upsert|update|delete)\s*\(/);
+ assert.match(source.slice(boundary),/pending\.delete\(/);
  const registration=await readFile('src/lib/mcp-server.ts','utf8');
  assert.match(registration,/registerResource\('ChannelDesk Browser'/);
  assert.match(registration,/registerTool\('open_browser_panel'/);
