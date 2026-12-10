@@ -1,4 +1,4 @@
-import {timingSafeEqual} from 'node:crypto';
+import {createHash,timingSafeEqual} from 'node:crypto';
 import * as z from 'zod/v4';
 import {admin,assertWorkspaceAccess} from './mcp-oauth';
 
@@ -8,12 +8,12 @@ export const browserResultSchema=z.discriminatedUnion('ok',[
  z.object({ok:z.literal(false),error:z.enum(['invalid_request','browser_operation_failed','response_too_large','relay_failed'])}).strict(),
  z.object({ok:z.literal(true),httpStatus:z.number().int().min(100).max(599).nullable(),path:z.string().max(256),title:z.string().max(200),viewport:z.object({width:z.number().int().min(1).max(2000),height:z.number().int().min(1).max(2000),scrollWidth:z.number().int().min(1).max(20000)}).strict(),horizontalOverflow:z.boolean(),screenshotJpegBase64:z.string().min(4).max(1200000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict()
 ]);
-export function browserRelayConfigured(){return /^[A-Za-z0-9_-]{43}$/.test(process.env.ORACLE_BROWSER_RELAY_TOKEN||'');}
+export function browserRelayConfigured(){return /^[a-f0-9]{64}$/.test(process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256||'');}
 export function authenticateBrowserRelay(header:string|null){
- const expected=process.env.ORACLE_BROWSER_RELAY_TOKEN||'';
+ const expected=process.env.ORACLE_BROWSER_RELAY_TOKEN_SHA256||'';
  if(!browserRelayConfigured()||!header?.startsWith('Bearer '))return false;
  const supplied=header.slice(7);
- return /^[A-Za-z0-9_-]{43}$/.test(supplied)&&timingSafeEqual(Buffer.from(supplied),Buffer.from(expected));
+ return /^[A-Za-z0-9_-]{43}$/.test(supplied)&&timingSafeEqual(createHash('sha256').update(supplied,'ascii').digest(),Buffer.from(expected,'hex'));
 }
 async function owner(userId:string,workspaceId:string){
  const role=await assertWorkspaceAccess(userId,workspaceId);
