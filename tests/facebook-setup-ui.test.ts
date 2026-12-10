@@ -36,7 +36,7 @@ test('setup limit and busy conditions are distinct without exposing other users'
  assert.match(source,/error\.message==='Browser busy'/);
  assert.match(source,/error\.message==='Setup limit reached'/);
  assert.match(source,/\.eq\('user_id',user\.id\)/);
- assert.match(source,/retryAt\},429/);
+ assert.match(source,/retryAt,serverNow:new Date\(\).toISOString\(\)\},429/);
  const schema=await readFile('oracle-browser/facebook-setup-schema.sql','utf8');
  assert.match(schema,/created_at>now\(\)-interval '1 hour'\)>=4/);
 });
