@@ -34,8 +34,8 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
    setSelected([]);setMessage(count?count+' share'+(count===1?'':'s')+' prepared. Open and review each group before sharing.':'No new shares: already queued or not approved.');
   }
  }
- function mark(id:string,status:ShareStatus){if(save(old=>changeShareStatus(old,id,status,new Date().toISOString())))setMessage('Manual status recorded. Facebook has not independently confirmed it.');}
- const post=posts.find(p=>p.id===postId),visible=state.queue.filter(i=>filter==='all'||i.status==='pending');
+ function mark(id:string,status:ShareStatus){let changed=false;if(save(old=>{const next=changeShareStatus(old,id,status,new Date().toISOString());changed=next.queue.some((item,index)=>item!==old.queue[index]);return next;}))setMessage(changed?'Manual status recorded. Facebook has not independently confirmed it.':'Status unchanged. Review the current queue and group permissions.');}
+ const post=posts.find(p=>p.id===postId),visible=state.queue.filter(i=>filter==='all'||i.status==='pending'||i.status==='submitted');
  return <>
   <p className="notice">This is an assisted workflow, not automatic group posting. Save groups you belong to, check their rules, then share manually using Facebook. Records stay in this browser and are not synchronised to other devices. Facebook passwords and session cookies are never requested.</p>
   {message&&<p role="status" aria-live="polite" className="notice">{message}</p>}
@@ -53,7 +53,7 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
   <section className="panel">
    <div className="panelhead"><h2><Link2 size={18}/> Prepare a share</h2></div>
    <form onSubmit={queuePost}>
-    <label>Published Facebook post<select value={postId} onChange={e=>setPostId(e.target.value)} disabled={!posts.length}>{!posts.length&&<option value="">No confirmed Page posts found</option>}{posts.map(p=><option key={p.id} value={p.id}>{p.page} — {(p.caption||'Image post').slice(0,100)}</option>)}</select></label>
+    <label>Published Facebook post<select value={postId} onChange={e=>{setPostId(e.target.value);setSelected([]);}} disabled={!posts.length}>{!posts.length&&<option value="">No confirmed Page posts found</option>}{posts.map(p=><option key={p.id} value={p.id}>{p.page} — {(p.caption||'Image post').slice(0,100)}</option>)}</select></label>
     {post&&<><p className="muted">{post.caption.slice(0,350)}</p><a href={post.url} target="_blank" rel="noreferrer">Review original post <ExternalLink size={14}/></a></>}
     <p>Choose relevant groups. Check the rules for this specific post.</p>
     {state.groups.filter(g=>g.approved).map(g=><label key={g.url}><input type="checkbox" checked={selected.includes(g.url)} onChange={e=>setSelected(old=>e.target.checked?[...old,g.url]:old.filter(x=>x!==g.url))}/>{g.name}{g.rules?' — '+g.rules:''}</label>)}
@@ -63,7 +63,7 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
   </section>
   <section className="panel">
    <div className="panelhead"><h2><CheckCircle size={18}/> Sharing queue</h2><span className="muted">{state.queue.filter(i=>i.status==='pending').length} pending</span></div>
-   <label>Show<select value={filter} onChange={e=>setFilter(e.target.value==='all'?'all':'pending')}><option value="pending">Pending review</option><option value="all">All records</option></select></label>
+   <label>Show<select value={filter} onChange={e=>setFilter(e.target.value==='all'?'all':'pending')}><option value="pending">Pending / submitted</option><option value="all">All records</option></select></label>
    {!visible.length&&<p className="muted">No shares to display.</p>}
    {visible.map(item=>{const group=state.groups.find(g=>g.url===item.groupUrl);return <article className="panel" key={item.id}><h3>{item.groupName}</h3><p className="muted">{item.post.page} · {item.status==='submitted'?'Submitted for admin review':item.status==='published'?'Reported published by you':item.status}</p><p>{item.post.caption.slice(0,220)||'Image post'}</p><p className="muted">{group?.rules||'Check group rules before posting.'}</p>{group?.approved?<><p>Open the original Page post, choose Share → Share to a group, select this exact group and submit only if the rules allow it. If sharing is unavailable, skip.</p><a className="button secondary-button" href={item.groupUrl} target="_blank" rel="noreferrer">Review group</a>{item.status==='pending'&&<a className="button" href={item.post.url} target="_blank" rel="noreferrer">Open original post</a>}</>:<p className="notice">Group is paused. Do not share.</p>}
     <div className="planner-export-actions">{item.status==='pending'&&group?.approved&&<><button type="button" className="secondary-button" onClick={()=>mark(item.id,'submitted')}>I submitted for review</button><button type="button" className="secondary-button" onClick={()=>mark(item.id,'published')}>I confirmed it is published</button></>}{item.status==='submitted'&&<button type="button" className="secondary-button" onClick={()=>mark(item.id,'published')}>I confirmed it is published</button>}{(item.status==='pending'||item.status==='submitted')&&<button type="button" className="secondary-button" onClick={()=>mark(item.id,'skipped')}>Skip / not accepted</button>}</div></article>})}
