@@ -1,5 +1,5 @@
 import unittest
-from worker import allowed_url, validate
+from worker import allowed_url, validate, redirect_destination, public_destination
 
 class ValidationTests(unittest.TestCase):
     def test_allowed(self):
@@ -22,6 +22,13 @@ class ValidationTests(unittest.TestCase):
         for changes in [{"url":"https://channel-desk-61xl.vercel.app/groups?token=x"},{"url":"https://channel-desk-61xl.vercel.app/api/oauth"},{"scrollY":4001},{"scrollY":True},{"password":"x"}]:
             with self.assertRaises(ValueError):
                 validate({**req,**changes})
+
+    def test_redirect_destinations(self):
+        base="https://channel-desk-61xl.vercel.app/groups"
+        self.assertEqual(redirect_destination(base,"/login"),"https://channel-desk-61xl.vercel.app/login")
+        for target in ["//evil.test/login","https://169.254.169.254","https://channel-desk-61xl.vercel.app.evil.test/login","/api/oauth","/login?token=x","/login#token","/\\evil.test","javascript:alert(1)",None]:
+            self.assertIsNone(redirect_destination(base,target),target)
+        self.assertFalse(public_destination(base+"?token=123"))
 
     def test_health(self):
         self.assertEqual(validate({"action":"health"}),("health",None,None))
