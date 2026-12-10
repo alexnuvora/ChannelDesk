@@ -31,3 +31,12 @@ Configure **EBAY_CLIENT_ID** and **EBAY_CLIENT_SECRET** as server-only productio
 Pinterest OAuth requires server-only **PINTEREST_APP_ID**, **PINTEREST_APP_SECRET**, and the registered callback `https://channel-desk-61xl.vercel.app/api/oauth/pinterest/callback` (or PINTEREST_REDIRECT_URI). Users connect their own account under Connected accounts. The existing five-minute GitHub scheduler processes due posts. Claims are exclusive, request IDs are stable, and interrupted/uncertain deliveries are marked needs_review instead of being re-uploaded automatically.
 
 Validation: `npm run typecheck`, `npm test`, `npm run lint`, `npm run build`. Database tests exercise feed tenant boundaries, restricted writes, Instagram/Pinterest media validation and immediate-post idempotency. Provider credentials and a selected live destination are required for actual eBay/Pinterest end-to-end verification.
+
+
+## Assisted Facebook group sharing
+
+Open **Facebook groups** in the workspace navigation (`/groups`). The dashboard lists up to 200 recent published records and includes only Facebook targets with a confirmed provider post ID. Open your Facebook groups list and save the direct group URLs you are eligible to post in. Record each group's rules and explicitly approve relevant promotional sharing. Select an existing Page post and individual eligible groups to prepare a queue, with duplicate checks for the same canonical post and group URL.
+
+For each queue item, review the group rules, open the original Page post, use Facebook's native Share → Share to a group control, and select the exact destination if available. Record whether you submitted for moderation, confirmed publication, or skipped. These are manual records, not provider-verified outcomes. If the native share option is unavailable or the group disallows promotion, skip it. The dashboard does not access Facebook sessions, scrape memberships, bypass restrictions, or publish to groups.
+
+This first version is browser-local, keyed by signed-in user and workspace. Clearing browser storage removes saved groups and history. It is not synchronised across devices, and duplicate checks do not cover aliases for a group or sharing outside ChannelDesk. Existing automatic Page publishing remains unchanged; reload this page to see newly confirmed Page posts.
