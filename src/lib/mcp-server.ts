@@ -10,6 +10,7 @@ import {schedulePublication,changePlannerSchedule,youtubeSchedulePayload,tiktokS
 import {runFlowById} from './flows';
 import {createAiConcept,startAiVideo,syncAiVideo,type AiConcept} from './agnes';
 import {queueBrowserInspection,getBrowserInspection,browserPaths} from './oracle-browser';
+import {browserPanel,browserPanelHtml,browserPanelMime,browserPanelUri} from './browser-panel';
 import {syncTikTokDisplayData,syncTikTokProfile,syncTikTokVideos} from './tiktok-display';
 const result=(value:unknown)=>({content:[{type:'text' as const,text:JSON.stringify(value,null,2)}],structuredContent:{result:value}});
 function failure(error:unknown){
@@ -19,11 +20,16 @@ function failure(error:unknown){
 }
 function metadata(write=false){const scopes=write?['channeldesk.read','channeldesk.publish']:['channeldesk.read'];return {_meta:{securitySchemes:[{type:'oauth2',scopes}]},annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:!write,openWorldHint:true}};}
 export function buildMcp(userId:string,scopes:string[]){
- const server=new McpServer({name:'ChannelDesk',version:'0.8.0'},{capabilities:{tools:{}}});
+ const server=new McpServer({name:'ChannelDesk',version:'0.8.0'},{capabilities:{tools:{},resources:{}}});
  const guard=async(workspaceId:string,write=false)=>{const scope=write?'channeldesk.publish':'channeldesk.read';if(!scopes.includes(scope))throw new Error(`Reconnect ChannelDesk with ${scope} access.`);await assertWorkspaceAccess(userId,workspaceId,write);};
  const workspace={workspaceId:z.string().uuid()};const publication={...workspace,publicationId:z.string().uuid()};
  server.registerTool('queue_browser_inspection',{description:'Queue a public, read-only ChannelDesk browser inspection on the Oracle worker, with desktop/mobile viewport and optional scrolling. Owner/admin only; no login, credentials, external sites or publishing. Use get_browser_inspection to retrieve the result.',...metadata(true),inputSchema:z.object({...workspace,path:z.enum(browserPaths),viewport:z.enum(['desktop','mobile']),scrollY:z.number().int().min(0).max(4000).default(0)})},async({workspaceId,...input})=>{try{await guard(workspaceId,true);return result(await queueBrowserInspection(userId,workspaceId,input));}catch(e){return failure(e);}});
  server.registerTool('get_browser_inspection',{description:'Read your own Oracle browser inspection job status, viewport metrics and JPEG screenshot. Results expire after ten minutes; pending jobs are not yet verified.',...metadata(),inputSchema:z.object({...workspace,jobId:z.string().uuid()})},async({workspaceId,jobId})=>{try{await guard(workspaceId);const job=await getBrowserInspection(userId,workspaceId,jobId);if(job.result?.ok){const {screenshotJpegBase64,...metrics}=job.result;const summary={...job,result:metrics};return {content:[{type:'text' as const,text:JSON.stringify(summary,null,2)},{type:'image' as const,data:screenshotJpegBase64,mimeType:'image/jpeg'}],structuredContent:{result:summary}};}return result(job);}catch(e){return failure(e);}});
+ server.registerResource('ChannelDesk Browser',browserPanelUri,{mimeType:browserPanelMime},async()=>({contents:[{uri:browserPanelUri,mimeType:browserPanelMime,text:browserPanelHtml,_meta:{ui:{prefersBorder:true,csp:{connectDomains:[],resourceDomains:[]}}}}]}));
+ const panelInput=z.object({...workspace,jobId:z.string().uuid().optional()});
+ const panelMetadata=metadata();
+ server.registerTool('open_browser_panel',{title:'Open ChannelDesk browser',description:'Open an in-chat browser connection status panel and optionally preview an existing public inspection job. Sign-in remains on ChannelDesk; no private screenshots, credentials or browser controls are exposed. Read-only.',...panelMetadata,_meta:{...panelMetadata._meta,ui:{resourceUri:browserPanelUri},'openai/outputTemplate':browserPanelUri,'openai/widgetAccessible':true},inputSchema:panelInput},async({workspaceId,jobId})=>{try{await guard(workspaceId);return await browserPanel(userId,workspaceId,jobId);}catch(e){return failure(e);}});
+ server.registerTool('refresh_browser_panel',{description:'Refresh the read-only ChannelDesk browser connection status or public inspection preview. No private screenshots or credentials.',...panelMetadata,_meta:{...panelMetadata._meta,ui:{visibility:['app']},'openai/widgetAccessible':true},inputSchema:panelInput},async({workspaceId,jobId})=>{try{await guard(workspaceId);return await browserPanel(userId,workspaceId,jobId);}catch(e){return failure(e);}});
  const aiPlatform=z.enum(['tiktok','youtube','instagram','facebook','linkedin','x','general']);
  const aiRatio=z.enum(['9:16','16:9','1:1','4:3','3:4','21:9']);
  const aiConceptSchema=z.object({title:z.string().max(120),hook:z.string().max(300),script:z.string().max(3000),caption:z.string().max(2200),hashtags:z.array(z.string().max(60)).max(15),videoPrompt:z.string().min(8).max(4000),aspectRatio:aiRatio,seconds:z.number().int().min(4).max(12),platform:aiPlatform,cta:z.string().max(300)});
