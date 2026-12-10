@@ -11,6 +11,11 @@ from pathlib import Path
 ENDPOINT = "https://channel-desk-61xl.vercel.app/api/oracle-browser"
 SOCKET = "/run/channeldesk-browser/public.sock"
 MAX_RESULT = 1300000
+IDLE_POLL_SECONDS = 60
+BUSY_POLL_SECONDS = 5
+MAX_BACKOFF_SECONDS = 300
+SOCKET_TIMEOUT_SECONDS = 90
+HTTP_TIMEOUT_SECONDS = 15
 PATHS = {"/", "/login", "/groups", "/planner", "/connections"}
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -20,7 +25,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def post(token, payload):
     request = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
         headers={"Authorization": "Bearer "+token, "Content-Type": "application/json"}, method="POST")
-    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(request, timeout=20) as response:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
         raw = response.read(MAX_RESULT + 1)
         if len(raw) > MAX_RESULT:
             raise ValueError("oversize response")
@@ -33,7 +38,7 @@ def run_job(request):
         raise ValueError("invalid inspection")
     message={"action":"public_inspect","url":"https://channel-desk-61xl.vercel.app"+request["path"],"viewport":request["viewport"],"scrollY":request["scrollY"]}
     with socket.socket(socket.AF_UNIX) as conn:
-        conn.settimeout(100)
+        conn.settimeout(SOCKET_TIMEOUT_SECONDS)
         conn.connect(SOCKET)
         conn.sendall(json.dumps(message).encode()+b"\n")
         with conn.makefile("rb") as reader:
@@ -52,6 +57,8 @@ def main():
     token=(Path(credential_dir)/"relay-token").read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):
         raise SystemExit("Relay token not configured")
+    delay = IDLE_POLL_SECONDS
+    failures = 0
     while True:
         try:
             job=post(token,{"action":"claim"}).get("job")
@@ -61,12 +68,14 @@ def main():
                 except Exception:
                     result={"ok":False,"error":"relay_failed"}
                 post(token,{"action":"finish","id":job["id"],"leaseToken":job["leaseToken"],"result":result})
+            failures = 0
+            delay = BUSY_POLL_SECONDS if job else IDLE_POLL_SECONDS
         except Exception:
             # No raw URLs, secrets, results, or request bodies in logs.
+            failures = min(failures + 1, 8)
+            delay = min(MAX_BACKOFF_SECONDS, IDLE_POLL_SECONDS * 2 ** (failures - 1))
             print("Relay operation unavailable; will retry polling",flush=True)
-            time.sleep(20)
-            continue
-        time.sleep(10)
+        time.sleep(delay)
 
 if __name__=="__main__":
     main()
