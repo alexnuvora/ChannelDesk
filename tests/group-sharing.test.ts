@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {groupUrl,facebookPostUrl,emptyShareState,enqueueShare,changeShareStatus,loadShareState,type SharePost,type ShareState} from '../src/lib/group-sharing';
+import {groupUrl,sameShareGroup,facebookPostUrl,emptyShareState,enqueueShare,changeShareStatus,loadShareState,type SharePost,type ShareState} from '../src/lib/group-sharing';
 const post:SharePost={id:'post-1',url:'https://www.facebook.com/123/posts/456',caption:'Hiring?',page:'Vorlen',createdAt:'2026-12-10T09:00:00Z'};
 const a='https://www.facebook.com/groups/recruitment/';
 const b='https://www.facebook.com/groups/other/';
@@ -53,4 +53,20 @@ test('paused groups cannot be marked newly submitted and terminal outcomes canno
  assert.equal(changeShareStatus(published,id,'skipped',now).queue[0].status,'published');
  assert.equal(enqueueShare(state,{...post,url:'https://example.com'},[a],now).queue.length,0);
  assert.deepEqual(loadShareState(JSON.stringify({groups:[...queued.groups,...queued.groups],queue:[...queued.queue,...queued.queue]})),queued);
+});
+
+test('mobile group share links preserve case and accept only group-specific URLs',()=>{
+ const short='https://www.facebook.com/share/g/1EZgmCCczo/';
+ assert.equal(groupUrl(short),short);
+ assert.equal(groupUrl('https://m.facebook.com/share/g/1EZgmCCczo/?mibextid=foo'),short);
+ for(const url of ['https://facebook.com/share/p/1EZgmCCczo/','https://facebook.com/share/g/1EZgmCCczo/extra','https://facebook.com.evil.test/share/g/1EZgmCCczo/','http://facebook.com/share/g/1EZgmCCczo/'])assert.equal(groupUrl(url),null);
+ const group={name:'Small businesses UK community group',url:short,approved:true,rules:'Recruitment promotions permitted'};
+ const alias={...group,url:a,name:'  SMALL businesses UK community group  '};
+ assert.equal(sameShareGroup(group,alias),true);
+ const state:ShareState={groups:[group,alias],queue:[]};
+ const queued=enqueueShare(state,post,[short,a],now);
+ assert.equal(queued.queue.length,1);
+ assert.deepEqual(loadShareState(JSON.stringify(queued)),queued);
+ assert.equal(enqueueShare(queued,post,[a],now).queue.length,1);
+ assert.equal(enqueueShare(queued,post,[short],now).queue.length,1);
 });
