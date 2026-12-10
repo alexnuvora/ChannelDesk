@@ -6,6 +6,16 @@ on:
         description: Exact reviewed main commit SHA
         required: true
         type: string
+      apply:
+        description: Apply reviewed migrations (false performs dry run only)
+        required: true
+        type: boolean
+        default: false
+      deploy_edge_functions:
+        description: Separately authorize Edge Function deployment after migration verification
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -46,11 +56,17 @@ jobs:
           test "$SUPABASE_PROJECT_ID" = zmwfyrqbgtvtuajbjnzm
           test "$(grep '^project_id' supabase/config.toml)" = 'project_id = "zmwfyrqbgtvtuajbjnzm"'
           npx supabase link --project-ref "$SUPABASE_PROJECT_ID"
+      - name: Review pending migrations (no schema writes)
+        run: npx --no-install supabase db push --dry-run
       - name: Push migrations
-        run: npx supabase db push --yes
-      - name: Deploy Edge Functions
-        run: npx supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID" --use-api
+        if: inputs.apply
+        run: npx --no-install supabase db push --yes
       - name: Verify deployed schema and grants
-        run: npx supabase db query --linked --file scripts/verify-database.sql
+        if: inputs.apply
+        run: npx --no-install supabase db query --linked --file scripts/verify-database.sql
       - name: Run security advisors
-        run: npx supabase db advisors --linked --type security --fail-on error
+        if: inputs.apply
+        run: npx --no-install supabase db advisors --linked --type security --fail-on error
+      - name: Deploy Edge Functions
+        if: inputs.apply && inputs.deploy_edge_functions
+        run: npx --no-install supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID" --use-api
