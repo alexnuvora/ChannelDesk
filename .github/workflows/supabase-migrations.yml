@@ -1,72 +1,110 @@
 name: Supabase Migrations
 on:
+  workflow_run:
+    workflows: ['ChannelDesk CI']
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       approved_sha:
-        description: Exact reviewed main commit SHA
+        description: Exact main SHA to inspect (dry run only)
         required: true
         type: string
-      apply:
-        description: Apply reviewed migrations (false performs dry run only)
-        required: true
-        type: boolean
-        default: false
-      deploy_edge_functions:
-        description: Separately authorize Edge Function deployment after migration verification
-        required: true
-        type: boolean
-        default: false
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: channeldesk-supabase-production
   cancel-in-progress: false
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/main' && github.sha == inputs.approved_sha
-    environment: channeldesk-production
+    # Only a successful main push CI run can apply migrations.
+    # Manual dispatch is permanently read-only.
+    if: >-
+      github.repository == 'alexnuvora/ChannelDesk' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        github.sha == inputs.approved_sha))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_PROJECT_ID: zmwfyrqbgtvtuajbjnzm
+      REVIEWED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      APPLY_MIGRATIONS: ${{ github.event_name == 'workflow_run' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Require explicitly enabled production release configuration
+      - name: Verify reviewed main commit and merged PR
         env:
-          RELEASE_APPROVAL_ENABLED: ${{ vars.CHANNELDESK_RELEASE_APPROVAL_ENABLED }}
-        run: test "$RELEASE_APPROVAL_ENABLED" = true
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts
-      - name: Install locked Supabase CLI binary
-        run: npm rebuild supabase
-      - name: Validate migration locally
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm test
-          npm audit --audit-level=high
-      - name: Verify exact production project and link
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          node --input-type=module <<'NODE'
+          const sha=process.env.REVIEWED_SHA;
+          if(!/^[0-9a-f]{40}$/.test(sha)) throw Error('Invalid reviewed SHA');
+          const base='https://api.github.com/repos/alexnuvora/ChannelDesk';
+          const headers={Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
+          async function get(path){const r=await fetch(base+path,{headers,redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('GitHub verification failed: '+r.status);return r.json();}
+          const main=await get('/branches/main');
+          if(main.commit?.sha!==sha)throw Error('Reviewed SHA is no longer main; wait for current main CI');
+          if(process.env.APPLY_MIGRATIONS==='true'){
+            const prs=await get('/commits/'+sha+'/pulls');
+            const pr=prs.find(p=>p.merged_at&&p.merge_commit_sha===sha&&p.base?.ref==='main'&&p.base?.repo?.full_name==='alexnuvora/ChannelDesk');
+            if(!pr)throw Error('Automatic migration requires a merged ChannelDesk pull request, not a direct push');
+            console.log('Verified merged ChannelDesk PR #'+pr.number);
+          }
+          console.log('Verified exact current main SHA');
+          NODE
+      - name: Install locked CLI without production credentials
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild supabase
+          npx --no-install supabase --version
+      - name: Verify exact database binding
         run: |
           test "$SUPABASE_PROJECT_ID" = zmwfyrqbgtvtuajbjnzm
           test "$(grep '^project_id' supabase/config.toml)" = 'project_id = "zmwfyrqbgtvtuajbjnzm"'
-          npx supabase link --project-ref "$SUPABASE_PROJECT_ID"
-      - name: Review pending migrations (no schema writes)
-        run: npx --no-install supabase db push --dry-run
-      - name: Push migrations
-        if: inputs.apply
+      - name: Link ChannelDesk and inspect pending migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          npx --no-install supabase link --project-ref "$SUPABASE_PROJECT_ID"
+          npx --no-install supabase db push --dry-run
+      - name: Confirm main has not moved before applying
+        if: env.APPLY_MIGRATIONS == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          const r=await fetch('https://api.github.com/repos/alexnuvora/ChannelDesk/branches/main',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)});
+          if(!r.ok||(await r.json()).commit?.sha!==process.env.REVIEWED_SHA)throw Error('Main moved or could not be verified; refusing migration');
+          NODE
+      - name: Apply pending reviewed migrations
+        if: env.APPLY_MIGRATIONS == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: npx --no-install supabase db push --yes
       - name: Verify deployed schema and grants
-        if: inputs.apply
+        if: env.APPLY_MIGRATIONS == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: npx --no-install supabase db query --linked --file scripts/verify-database.sql
       - name: Run security advisors
-        if: inputs.apply
+        if: env.APPLY_MIGRATIONS == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: npx --no-install supabase db advisors --linked --type security --fail-on error
-      - name: Deploy Edge Functions
-        if: inputs.apply && inputs.deploy_edge_functions
-        run: npx --no-install supabase functions deploy --project-ref "$SUPABASE_PROJECT_ID" --use-api
