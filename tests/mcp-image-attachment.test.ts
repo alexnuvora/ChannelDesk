@@ -21,8 +21,8 @@ test('attachment downloader rejects non-HTTPS and private IP URLs before connect
 test('MCP advertises native file input and requires publishing scope',()=>{
  const server=readFileSync('src/lib/mcp-server.ts','utf8'),route=readFileSync('src/app/mcp/route.ts','utf8'),storage=readFileSync('src/lib/image-upload.ts','utf8');
  assert.match(server,/registerTool\('upload_image_file'/);
- assert.ok(server.includes("'openai/fileParams':['file']"));
- for(const property of ['download_url','file_id','mime_type','file_name'])assert.ok(server.includes(property+':z.string()'));
+ assert.match(server, /'openai\/fileParams'\s*:\s*\['file'\]/);
+ for(const property of ['download_url','file_id','mime_type','file_name'])assert.match(server, new RegExp(property + ':\\s*z\\.string\\(\\)'));
  assert.ok(route.includes("'upload_image_file'"));
  assert.match(storage,/await assertWorkspaceAccess\(actorId,workspaceId,true\);\s*const \{bytes,mimeType\}=await fetchImageAttachment/);
 });
