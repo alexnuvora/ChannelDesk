@@ -32,5 +32,5 @@ begin
   if has_table_privilege(t,'public.facebook_setup_sessions','select,insert,update,delete') or has_function_privilege(t,'public.start_facebook_setup(uuid,uuid,uuid,text)','execute') or has_function_privilege(t,'public.claim_facebook_setup()','execute') or has_function_privilege(t,'public.queue_facebook_setup_step(uuid,uuid,uuid,integer,text,text)','execute') or has_function_privilege(t,'public.finish_facebook_setup(uuid,uuid,integer,text,text)','execute') or has_function_privilege(t,'public.revoke_facebook_setup(uuid,uuid,uuid)','execute') or has_function_privilege(t,'public.cleanup_facebook_setup()','execute') then raise exception 'Facebook setup queue must be server only';end if;
  end loop;
  if not has_table_privilege('service_role','public.facebook_setup_sessions','select,insert,update,delete') or not has_function_privilege('service_role','public.claim_facebook_setup()','execute') then raise exception 'Private setup service grants missing';end if;
-end $;
+end $$;
 select 'ChannelDesk schema and access checks passed' as verification;
