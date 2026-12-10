@@ -11,6 +11,30 @@ test('database boundaries and atomic OAuth/publication operations',async t=>{
  await db.exec(`insert into workspaces(id,name,slug) values('${WA}','A','workspace-a'),('${WB}','B','workspace-b');insert into workspace_members values('${WA}','${A}','owner'),('${WB}','${B}','owner'),('${WA}','${ANALYST}','analyst'),('${WA}','${EDITOR}','editor');insert into social_connections(id,workspace_id,network,external_account_id,display_name,token_ciphertext) values('${CA}','${WA}','youtube','remote-a','Channel A','encrypted-a'),('${CB}','${WB}','youtube','remote-b','Channel B','encrypted-b');insert into media_assets(workspace_id,storage_key,mime_type) values('${WA}','a','video/mp4'),('${WB}','b','video/mp4');insert into publications(workspace_id,author_id,text) values('${WA}','${A}','A content'),('${WB}','${B}','B content');insert into audit_events(workspace_id,action,entity_type) values('${WA}','a','test'),('${WB}','b','test');`);
  const as=async(role:string,user=A)=>{await db.exec(`reset role;set role ${role};select set_config('request.jwt.claim.sub','${user}',false);`);};
  await t.test('members see only rows in their workspace, never channel credentials',async()=>{await as('authenticated');for(const table of ['workspaces','social_connections','media_assets','publications','audit_events']){const result=await db.query(`select id from ${table}`);assert.equal(result.rows.length,1,table);}await assert.rejects(()=>db.query('select token_ciphertext from social_connections'),/permission denied/);await assert.rejects(()=>db.query(`insert into media_assets(workspace_id,storage_key,mime_type) values('${WB}','bad','video/mp4')`),/row-level security/);});
+ await t.test('authenticated Facebook publication reads preserve workspace isolation and expose confirmed targets even when the parent is not published',async()=>{
+  const facebookA='55555555-5555-4555-8555-555555555551',facebookB='55555555-5555-4555-8555-555555555552',pubA='66666666-6666-4666-8666-666666666661',pubB='66666666-6666-4666-8666-666666666662';
+  await as('service_role');
+  await db.exec('begin');
+  try{
+   await db.query("insert into social_connections(id,workspace_id,network,external_account_id,display_name,token_ciphertext) values($1,$2,'facebook','123','Page A','encrypted'),($3,$4,'facebook','456','Page B','encrypted')",[facebookA,WA,facebookB,WB]);
+   await db.query("insert into publications(id,workspace_id,author_id,text,state) values($1,$2,$3,'A confirmed target','needs_review'),($4,$5,$6,'B confirmed target','published')",[pubA,WA,A,pubB,WB,B]);
+   await db.query("insert into publication_targets(publication_id,connection_id,state,external_post_id,idempotency_key,published_at) values($1,$2,'published','123_789','group-test-a',now()),($3,$4,'published','456_789','group-test-b',now())",[pubA,facebookA,pubB,facebookB]);
+   await as('authenticated',A);
+   const pages=await db.query("select id,workspace_id,network,display_name from social_connections where workspace_id=$1 and network='facebook'",[WA]);
+   assert.equal(pages.rows.length,1);
+   const deliveries=await db.query("select id,publication_id,connection_id,state,external_post_id,published_at from publication_targets where connection_id in ($1,$2) and state='published' and external_post_id is not null",[facebookA,facebookB]);
+   assert.equal(deliveries.rows.length,1);
+   assert.equal((deliveries.rows[0] as {external_post_id:string}).external_post_id,'123_789');
+   const parents=await db.query('select id,workspace_id,text,created_at from publications where workspace_id=$1 and id in ($2,$3)',[WA,pubA,pubB]);
+   assert.equal(parents.rows.length,1);
+   assert.equal((parents.rows[0] as {id:string}).id,pubA);
+   await as('authenticated',B);
+   const denied=await db.query("select id from publication_targets where connection_id=$1 and state='published'",[facebookA]);
+   assert.equal(denied.rows.length,0);
+   const other=await db.query("select id from publication_targets where connection_id=$1 and state='published'",[facebookB]);
+   assert.equal(other.rows.length,1);
+  }finally{await db.exec('rollback');await as('authenticated',A);}
+ });
  await t.test('unauthenticated and browser users cannot mint or exchange MCP grants',async()=>{await as('authenticated');await assert.rejects(()=>db.query("select issue_mcp_oauth_code('a','b','c','d','e','f',now())"),/permission denied/);await as('anon');await assert.rejects(()=>db.query("select exchange_mcp_oauth_code('a','b','c','d','e','f','g')"),/permission denied/);});
  await as('service_role');
  await t.test('invalid PKCE does not consume code; concurrent valid redemption has one winner',async()=>{await db.query('insert into mcp_oauth_codes(code_hash,user_id,client_id,redirect_uri,resource,scope,code_challenge,expires_at) values($1,$2,$3,$4,$5,$6,$7,now()+interval \'5 minutes\')',['code',A,'client','redirect','resource','channeldesk.read','challenge']);await assert.rejects(()=>db.query("select exchange_mcp_oauth_code('code','client','redirect','resource','wrong','a','r')"),/Invalid grant/);const results=await Promise.allSettled([db.query("select exchange_mcp_oauth_code('code','client','redirect','resource','challenge','access1','refresh1')"),db.query("select exchange_mcp_oauth_code('code','client','redirect','resource','challenge','access2','refresh2')")]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal((await db.query('select * from mcp_oauth_tokens')).rows.length,2);});
