@@ -5,15 +5,18 @@ Requires=channeldesk-browser.service
 
 [Service]
 Type=simple
-User=channeldesk-browser
-Group=channeldesk-browser
-EnvironmentFile=/etc/channeldesk-browser/relay.env
+User=channeldesk-browser-relay
+Group=channeldesk-browser-relay
+SupplementaryGroups=channeldesk-browser
+LoadCredential=relay-token:/etc/channeldesk-browser/relay-token
 ExecStart=/usr/bin/python3 /opt/channeldesk-browser/relay.py
 Restart=on-failure
 RestartSec=20
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+InaccessiblePaths=/var/lib/channeldesk-browser
+ProtectProc=invisible
 PrivateTmp=true
 UMask=0077
 MemoryMax=45M
