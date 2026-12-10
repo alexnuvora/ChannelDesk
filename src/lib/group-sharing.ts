@@ -19,9 +19,10 @@ export function facebookPostUrl(externalId:string):string|null{
  return null;
 }
 export function enqueueShare(state:ShareState,post:SharePost,groupUrls:string[],now:string):ShareState{
+ if(!validPostUrl(post.url))return state;
  const existing=new Set(state.queue.map(item=>item.id));const added:ShareItem[]=[];
  for(const group of state.groups){
-  if(!group.approved||!groupUrls.includes(group.url))continue;
+  if(!group.approved||groupUrl(group.url)!==group.url||!groupUrls.includes(group.url))continue;
   // Use the source permalink rather than a local publication record to prevent duplicate shares.
   const id=post.url+'|'+group.url;
   if(existing.has(id))continue;
@@ -30,20 +31,28 @@ export function enqueueShare(state:ShareState,post:SharePost,groupUrls:string[],
  return {...state,queue:[...state.queue,...added]};
 }
 export function changeShareStatus(state:ShareState,id:string,status:ShareStatus,now:string):ShareState{
- return {...state,queue:state.queue.map(item=>item.id===id?{...item,status,updatedAt:now}:item)};
+ return {...state,queue:state.queue.map(item=>{
+  if(item.id!==id)return item;
+  const allowed=item.status==='pending'?['submitted','published','skipped']:item.status==='submitted'?['published','skipped']:[];
+  if(!allowed.includes(status))return item;
+  if(item.status==='pending'&&status!=='skipped'&&!state.groups.some(g=>g.url===item.groupUrl&&g.approved))return item;
+  return {...item,status,updatedAt:now};
+ })};
 }
+function validPostUrl(url:string){return /^https:\/\/www\.facebook\.com\/\d{1,30}(?:\/posts\/\d{1,30})?$/.test(url);}
 export function emptyShareState():ShareState{return {groups:[],queue:[]};}
 export function loadShareState(raw:string|null):ShareState{
  if(!raw)return emptyShareState();
  try{
   const data:unknown=JSON.parse(raw);
   if(!data||typeof data!=='object'||!('groups' in data)||!('queue' in data)||!Array.isArray(data.groups)||!Array.isArray(data.queue))return emptyShareState();
-  const groups:ShareGroup[]=data.groups.filter((g):g is ShareGroup=>!!g&&typeof g==='object'&&typeof g.url==='string'&&groupUrl(g.url)===g.url&&typeof g.name==='string'&&typeof g.rules==='string'&&typeof g.approved==='boolean');
+  const seenGroups=new Set<string>();const seenItems=new Set<string>();
+  const groups:ShareGroup[]=data.groups.filter((g):g is ShareGroup=>!!g&&typeof g==='object'&&typeof g.url==='string'&&groupUrl(g.url)===g.url&&typeof g.name==='string'&&typeof g.rules==='string'&&typeof g.approved==='boolean').filter(g=>{if(seenGroups.has(g.url))return false;seenGroups.add(g.url);return true;});
   const queue:ShareItem[]=data.queue.filter((i):i is ShareItem=>{
    if(!i||typeof i!=='object'||typeof i.id!=='string'||typeof i.groupUrl!=='string'||groupUrl(i.groupUrl)!==i.groupUrl||typeof i.groupName!=='string'||typeof i.updatedAt!=='string'||!['pending','submitted','published','skipped'].includes(i.status))return false;
    const p=i.post;if(!p||typeof p.id!=='string'||typeof p.url!=='string'||typeof p.caption!=='string'||typeof p.page!=='string'||typeof p.createdAt!=='string')return false;
-   const match=p.url.match(/^https:\/\/www\.facebook\.com\/(\d{1,30})(?:\/posts\/(\d{1,30}))?$/);
-   return !!match&&i.id===p.url+'|'+i.groupUrl;
+   if(!validPostUrl(p.url)||i.id!==p.url+'|'+i.groupUrl||seenItems.has(i.id))return false;
+   seenItems.add(i.id);return true;
   });
   return {groups,queue};
  }catch{return emptyShareState();}
