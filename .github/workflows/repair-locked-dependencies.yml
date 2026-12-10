@@ -1,0 +1,78 @@
+name: Repair ChannelDesk locked dependencies
+on:
+  push:
+    branches: [ops/approved-releases]
+    paths: ['.github/workflows/repair-locked-dependencies.yml']
+permissions:
+  contents: read
+concurrency:
+  group: channeldesk-dependency-repair
+  cancel-in-progress: false
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply compatible security patches without lifecycle scripts
+        run: |
+          set -euo pipefail
+          npm pkg set dependencies.next=15.5.29 devDependencies.eslint-config-next=15.5.29 dependencies.zod=4.6.7
+          npm install --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=moderate
+          git diff --stat -- package.json package-lock.json
+          node --input-type=module -e 'import fs from "node:fs";const x=JSON.parse(fs.readFileSync("package-lock.json","utf8"));for(const [k,v] of Object.entries(x.packages))if(/node_modules\/(next|zod|postcss|cross-spawn|minimatch)$/.test(k))console.log(k,v.version)'
+          npm view vercel@68.2.0 version
+      - name: Verify patched lockfile and application
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+          python3 -m unittest discover -s oracle-browser -p 'test_*.py'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patched-dependencies
+          path: |
+            package.json
+            package-lock.json
+          if-no-files-found: error
+  commit:
+    needs: repair
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: patched-dependencies
+          path: /tmp/channeldesk-patches
+      - name: Commit only reviewed branch dependency manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = alexnuvora/ChannelDesk
+          test "$GITHUB_REF" = refs/heads/ops/approved-releases
+          git -c http.extraHeader="AUTHORIZATION: bearer $GH_TOKEN" fetch origin refs/heads/ops/approved-releases
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          cp /tmp/channeldesk-patches/package.json /tmp/channeldesk-patches/package-lock.json .
+          git add package.json package-lock.json
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m 'Patch audited ChannelDesk dependencies and regenerate verified lockfile'
+          git -c http.extraHeader="AUTHORIZATION: bearer $GH_TOKEN" push origin HEAD:refs/heads/ops/approved-releases
+          echo "PATCHED_COMMIT=$(git rev-parse HEAD)"
