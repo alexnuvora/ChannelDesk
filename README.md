@@ -14,9 +14,9 @@ MCP endpoint: `https://channel-desk-61xl.vercel.app/mcp`. Sign in and approve sc
 
 ## Deployment
 
-Every branch push and pull request runs GitHub CI. Automatic Vercel Git deployments are disabled by `vercel.json`; release only reviewed commits on main. Existing live deployment and OAuth URLs remain unchanged.
+Every branch push runs GitHub CI; pull requests from forks run the same checks in the destination repository. Same-repository PR events skip the duplicate build. CI rejects high and critical dependency vulnerabilities. The release workflow repeats all checks on the exact approved main commit. Automatic Vercel Git deployments are disabled by `vercel.json`; release only reviewed commits on main. Existing live deployment and OAuth URLs remain unchanged.
 
-Before enabling the release workflow, verify the exact `channel-desk-61xl` project ID and ownership in Vercel, and configure the GitHub environment `channeldesk-production` with main-only deployment restrictions, required reviewers where available, `CHANNELDESK_VERCEL_PROJECT_ID` variable and `CHANNELDESK_VERCEL_TOKEN` secret. Do not use another project's token or ID. Vercel runtime configuration remains on its existing project. No deployment runs on a push.
+Before enabling the release workflow, verify the exact `channel-desk-61xl` project ID and ownership in Vercel, and configure the GitHub environment `channeldesk-production` with main-only deployment restrictions, required reviewers where available, `CHANNELDESK_VERCEL_PROJECT_ID` variable and `CHANNELDESK_VERCEL_TOKEN` secret. Set environment variable `CHANNELDESK_RELEASE_APPROVAL_ENABLED=true` only after verifying the environment has required reviewers, prevents self-review, restricts deployments to main, and the production project ID and credentials are correct. An unset flag blocks both deployment and migration jobs. The flag is an activation interlock, not a substitute for environment protection. Do not use another project's token or ID. Vercel runtime configuration remains on its existing project. No deployment runs on a push.
 
 To release:
 1. Confirm all CI checks on the reviewed main SHA. Manually dispatch **Stage approved ChannelDesk release** from main with the exact SHA. It repeats validation, builds on GitHub, and uploads a production build without assigning the live domain. Vercel's deployment quota still applies.
