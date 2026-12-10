@@ -1,14 +1,11 @@
 name: Supabase Migrations
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'supabase/migrations/**'
-      - 'supabase/config.toml'
-      - 'supabase/functions/**'
-      - 'scripts/verify-database.sql'
-      - '.github/workflows/supabase-migrations.yml'
+    inputs:
+      approved_sha:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -16,6 +13,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   migrate:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.approved_sha
+    environment: channeldesk-production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -23,6 +22,9 @@ jobs:
       SUPABASE_PROJECT_ID: zmwfyrqbgtvtuajbjnzm
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,8 +35,11 @@ jobs:
         run: npm rebuild supabase
       - name: Validate migration locally
         run: npm test
-      - name: Link ChannelDesk project
-        run: npx supabase link --project-ref "$SUPABASE_PROJECT_ID"
+      - name: Verify exact production project and link
+        run: |
+          test "$SUPABASE_PROJECT_ID" = zmwfyrqbgtvtuajbjnzm
+          test "$(grep '^project_id' supabase/config.toml)" = 'project_id = "zmwfyrqbgtvtuajbjnzm"'
+          npx supabase link --project-ref "$SUPABASE_PROJECT_ID"
       - name: Push migrations
         run: npx supabase db push --yes
       - name: Deploy Edge Functions
