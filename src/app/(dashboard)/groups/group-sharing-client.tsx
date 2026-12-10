@@ -38,18 +38,18 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
  function mark(id:string,status:ShareStatus){let changed=false;if(save(old=>{const next=changeShareStatus(old,id,status,new Date().toISOString());changed=next.queue.some((item,index)=>item!==old.queue[index]);return next;}))setMessage(changed?'Manual status recorded. Facebook has not independently confirmed it.':'Status unchanged. Review the current queue and group permissions.');}
  const post=posts.find(p=>p.id===postId),visible=state.queue.filter(i=>filter==='all'||i.status==='pending'||i.status==='submitted');
  return <>
-  <p className="notice">This is an assisted workflow, not automatic group posting. Save groups you belong to, check their rules, then share manually using Facebook. Records stay in this browser and are not synchronised to other devices. Facebook passwords and session cookies are never requested.</p>
+  <p className="muted">Shares are submitted manually in Facebook. Check each group’s rules before posting.</p><details className="cd-group-details"><summary>About sharing and privacy</summary><p>Saved groups and share records are stored in this browser only, not synced to other devices. ChannelDesk does not request Facebook credentials or cookies for group sharing.</p></details>
   {message&&<p role="status" aria-live="polite" className="notice">{message}</p>}
   <section className="panel">
    <div className="panelhead"><h2><Users size={18}/> Saved groups</h2><span className="muted">{state.groups.length} saved</span></div>
-   <form onSubmit={addGroup}>
+   <details open={state.groups.length===0||undefined}><summary className="cd-group-add">Add a group</summary><form onSubmit={addGroup}>
     <label>Group name<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>
     <label>Facebook group URL<input required type="url" maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://www.facebook.com/share/g/…"/></label>
-    <p className="muted">For copied share links, confirm the group name and destination in Facebook. Keep one record per group; different share links may lead to the same group.</p>
+    <p className="muted">Confirm the link opens the right group before saving.</p>
     <label>Group rules / permitted topics<textarea maxLength={1000} rows={2} value={rules} onChange={e=>setRules(e.target.value)} placeholder="e.g. recruitment posts on Fridays only"/></label>
-    <label><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> I have checked the rules and this group permits relevant recruitment promotions.</label>
+    <label><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> I have checked the rules and this group permits relevant promotional posts.</label>
     <button className="button" disabled={!ready}>Save group</button>
-   </form>
+   </form></details>
    {state.groups.length>0&&<div className="record-list">{state.groups.map(g=><article className="record-row" key={g.url}><div><b>{g.name}</b><small>{g.rules||'No rules recorded'}</small><small>{g.approved?'Approved by you':'Not approved for sharing'}</small></div><a href={g.url} target="_blank" rel="noreferrer" aria-label={'Open '+g.name}><ExternalLink size={18}/></a><button type="button" className="secondary-button" onClick={()=>{save(old=>({...old,groups:old.groups.map(item=>item.url===g.url?{...item,approved:!item.approved}:item)}));setSelected(old=>old.filter(x=>x!==g.url));}}>{g.approved?'Pause':'Approve'}</button></article>)}</div>}
   </section>
   <section className="panel">
@@ -60,7 +60,7 @@ export function GroupSharingClient({storageKey,posts}:{storageKey:string;posts:S
     <p>Choose relevant groups. Check the rules for this specific post.</p>
     {state.groups.filter(g=>g.approved).map(g=><label key={g.url}><input type="checkbox" checked={selected.includes(g.url)} onChange={e=>setSelected(old=>e.target.checked?[...old,g.url]:old.filter(x=>x!==g.url))}/>{g.name}{g.rules?' — '+g.rules:''}</label>)}
     {!state.groups.some(g=>g.approved)&&<p className="muted">Save and approve an eligible group first.</p>}
-    <button className="button" disabled={!ready||!post||!selected.length}>Prepare selected shares</button>
+    <button className="button" disabled={!ready||!post||!selected.length}>Prepare shares</button>
    </form>
   </section>
   <section className="panel">
