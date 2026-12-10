@@ -1,0 +1,24 @@
+name: Generate Facebook setup migration filename
+on:
+  push:
+    branches: ['feat/facebook-remote-setup']
+    paths: ['.github/workflows/generate-facebook-setup-migration.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts && npm rebuild supabase
+      - name: Generate empty migration
+        run: |
+          set -euo pipefail
+          npx --no-install supabase migration new facebook_remote_setup
+          find supabase/migrations -name '*_facebook_remote_setup.sql' -printf 'GENERATED_MIGRATION=%f\n'
