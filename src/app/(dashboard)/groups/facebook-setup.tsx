@@ -14,16 +14,18 @@ async function encrypt(key:CryptoKey,id:string,seq:number,action:BrowserAction){
 }
 async function decryptFrame(key:CryptoKey,id:string,seq:number,frame:string){
  const packed=decode(frame);const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:packed.slice(0,12),additionalData:aad(id,seq,'frame')},key,packed.slice(12));
- return URL.createObjectURL(new Blob([clear],{type:'image/jpeg'}));
+ const data=JSON.parse(new TextDecoder().decode(clear));
+ if(typeof data.jpeg!=='string'||typeof data.origin!=='string'||!/^https:\/\/(?:www\.|m\.|web\.|mbasic\.|accountscenter\.|auth\.)?facebook\.com$/.test(data.origin))throw new Error('Unexpected provider origin');
+ return {url:URL.createObjectURL(new Blob([decode(data.jpeg)],{type:'image/jpeg'})),origin:data.origin as string};
 }
 export function FacebookSetup({workspaceId}:{workspaceId:string}){
- const [session,setSession]=useState<Session|null>(null),[publicKey,setPublicKey]=useState<string|null>(null),[frame,setFrame]=useState<string|null>(null),[error,setError]=useState(''),[working,setWorking]=useState(false),[confirmed,setConfirmed]=useState(false),[loaded,setLoaded]=useState(false),[ownsKey,setOwnsKey]=useState(false);
- const key=useRef<CryptoKey|null>(null),guard=useRef(false),input=useRef<HTMLInputElement>(null),frameRef=useRef<string|null>(null);
+ const [session,setSession]=useState<Session|null>(null),[publicKey,setPublicKey]=useState<string|null>(null),[frame,setFrame]=useState<string|null>(null),[origin,setOrigin]=useState(''),[error,setError]=useState(''),[working,setWorking]=useState(false),[confirmed,setConfirmed]=useState(false),[loaded,setLoaded]=useState(false),[ownsKey,setOwnsKey]=useState(false);
+ const key=useRef<CryptoKey|null>(null),guard=useRef(false),input=useRef<HTMLInputElement>(null),frameRef=useRef<string|null>(null),pending=useRef<{seq:number;until:number}|null>(null);
  async function api(body:Record<string,unknown>){
   const r=await fetch('/api/facebook-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,workspaceId}),cache:'no-store'});
   const data=await r.json();if(!r.ok)throw new Error(typeof data.error==='string'?data.error:'Setup request failed');return data;
  }
- function clearFrame(){if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=null;setFrame(null);}
+ function clearFrame(){if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=null;setFrame(null);setOrigin('');}
  useEffect(()=>{
   let alive=true;
   (async()=>{try{
@@ -40,12 +42,14 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
    const response=await fetch('/api/facebook-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId,action:'status',id}),cache:'no-store'});
    if(!response.ok)throw new Error('Setup connection interrupted');
    const s:Session=await response.json();if(!alive)return;
+   if(pending.current&&s.seq<pending.current.seq&&Date.now()<pending.current.until){timer=setTimeout(poll,1800);return;}
+   if(pending.current&&s.seq>=pending.current.seq)pending.current=null;
    if(s.state==='ready'&&s.frame&&key.current){
-    const url=await decryptFrame(key.current,id,s.seq,s.frame);
-    if(!alive){URL.revokeObjectURL(url);return;}
-    if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=url;setFrame(url);
+    const view=await decryptFrame(key.current,id,s.seq,s.frame);
+    if(!alive){URL.revokeObjectURL(view.url);return;}
+    if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=view.url;setFrame(view.url);setOrigin(view.origin);
    }else if(!['queued','running','ready'].includes(s.state)){if(frameRef.current)URL.revokeObjectURL(frameRef.current);frameRef.current=null;setFrame(null);key.current=null;setOwnsKey(false);}
-   setSession(s);setError('');
+   setSession(s);if(pending.current&&s.seq<pending.current.seq){pending.current=null;setError('Previous action was not acknowledged. Review the current view before trying again.');}else setError('');
    if(['queued','running','ready'].includes(s.state))timer=setTimeout(poll,s.state==='ready'?5000:1800);
   }catch{if(alive){setError('Remote connection interrupted. Checking again; do not repeat the previous action.');timer=setTimeout(poll,3500);}}};
   timer=setTimeout(poll,600);return()=>{alive=false;clearTimeout(timer);};
@@ -69,7 +73,7 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   const id=session.id,seq=session.seq+1;
   try{
    const command=await encrypt(key.current,id,seq,action);
-   clearFrame();setSession({...session,state:'queued',seq,frame:null});
+   pending.current={seq,until:Date.now()+15000};clearFrame();setSession({...session,state:'queued',seq,frame:null});
    await api({action:'step',id,seq,kind:action.op==='save'?'save':'step',command});
   }catch{setError('Action acknowledgement unavailable. Checking current state; do not repeat it.');}
   finally{guard.current=false;setWorking(false);}
@@ -88,6 +92,7 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   {error&&<p role="alert" className="notice error">{error}</p>}
   {!loaded?<p>Checking connection…</p>:!publicKey?<p className="notice">The private Oracle sign-in worker is not configured yet.</p>:!active?<button className="button" type="button" onClick={start} disabled={working}>Connect Facebook</button>:session?.state==='saved'?<><p role="status">Browser session saved on Oracle. This does not confirm permission to publish automatically.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Disconnect and delete session</button></>:!ownsKey?<><p className="notice">This setup was opened in another tab or interrupted. Cancel it and begin a new session.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Cancel previous setup</button></>:<>
    <p role="status">{enabled?'Remote Facebook browser ready':'Waiting for the remote browser…'}</p>
+   {frame&&<p className="muted"><Lock size={14}/> {origin} · Private remote browser</p>}
    {frame&&<button type="button" aria-label="Click the remote Facebook browser at the desired position" disabled={!enabled} style={{display:'block',padding:0,border:0,width:'100%',background:'transparent',lineHeight:0,cursor:'crosshair'}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();if(e.detail===0)return;void step({op:'click',x:Math.max(0,Math.min(959,Math.floor((e.clientX-r.left)/r.width*960))),y:Math.max(0,Math.min(699,Math.floor((e.clientY-r.top)/r.height*700)))});}}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={frame} alt="Private remote Facebook browser. Select the desired field, then enter text using the controls below." style={{width:'100%',height:'auto',aspectRatio:'960 / 700',display:'block'}}/>
