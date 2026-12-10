@@ -16,6 +16,13 @@ class ValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(request)
 
+    def test_public_inspection(self):
+        req={"action":"public_inspect","url":"https://channel-desk-61xl.vercel.app/groups","viewport":"mobile","scrollY":800}
+        self.assertEqual(validate(req)[0],"public_inspect")
+        for changes in [{"url":"https://channel-desk-61xl.vercel.app/groups?token=x"},{"url":"https://channel-desk-61xl.vercel.app/api/oauth"},{"scrollY":4001},{"scrollY":True},{"password":"x"}]:
+            with self.assertRaises(ValueError):
+                validate({**req,**changes})
+
     def test_health(self):
         self.assertEqual(validate({"action":"health"}),("health",None,None))
 
