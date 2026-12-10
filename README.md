@@ -14,7 +14,17 @@ MCP endpoint: `https://channel-desk-61xl.vercel.app/mcp`. Sign in and approve sc
 
 ## Deployment
 
-Pushes to main run CI and the Supabase migration workflow for `zmwfyrqbgtvtuajbjnzm`. Vercel needs its own server-only Supabase key and the existing token encryption key. The GitHub CLI token is not a Vercel runtime key.
+Every branch push runs GitHub CI; pull requests from forks run the same checks in the destination repository. Same-repository PR events skip the duplicate build. CI rejects high and critical dependency vulnerabilities. The release workflow repeats all checks on the exact approved main commit. Automatic Vercel Git deployments are disabled by `vercel.json`; release only reviewed commits on main. Existing live deployment and OAuth URLs remain unchanged.
+
+Before enabling the release workflow, verify the exact `channel-desk-61xl` project ID and ownership in Vercel, and configure the GitHub environment `channeldesk-production` with main-only deployment restrictions, required reviewers where available, `CHANNELDESK_VERCEL_PROJECT_ID` variable and `CHANNELDESK_VERCEL_TOKEN` secret. Set environment variable `CHANNELDESK_RELEASE_APPROVAL_ENABLED=true` only after verifying the environment has required reviewers, prevents self-review, restricts deployments to main, and the production project ID and credentials are correct. An unset flag blocks both deployment and migration jobs. The flag is an activation interlock, not a substitute for environment protection. Do not use another project's token or ID. Vercel runtime configuration remains on its existing project. No deployment runs on a push.
+
+To release:
+1. Confirm all CI checks on the reviewed main SHA. Manually dispatch **Stage approved ChannelDesk release** from main with the exact SHA. It repeats validation, builds on GitHub, and uploads a production build without assigning the live domain. Vercel's deployment quota still applies.
+2. Verify the staged build (using authorized access if protected). If database changes are needed, manually dispatch **Supabase Migrations** from the same main SHA; it targets only `zmwfyrqbgtvtuajbjnzm` and verifies schema/grants and security advisors. Do not promote if migrations fail. Review backward compatibility with the currently live version before migrating.
+3. In Vercel, explicitly promote the verified staged production deployment to the existing canonical project. Verify login, MCP discovery and existing publishing functionality. Roll back the app deployment if needed; do not automatically reverse database migrations.
+4. If CLI credentials are not configured, an authorized maintainer may stage the exact reviewed main commit from the Vercel dashboard instead. Do not run both routes for one release.
+
+Do not remove the secondary Vercel project until its domains, OAuth callbacks, scheduler use, recent traffic, integrations and deployment history are checked. Disable its Git integration only after confirming that it is redundant; never delete a live project merely because names are similar. The repository configuration suppresses Git auto-deployments for both projects when they consume the updated configuration.
 
 The GitHub `ChannelDesk Scheduler` workflow checks the queue every five minutes using a short-lived authentication ticket. A completed migration triggers only a dry run. GitHub timing is approximate; stale or uncertain deliveries require review, with no blind re-uploads. No extra static scheduler secret is required.
 

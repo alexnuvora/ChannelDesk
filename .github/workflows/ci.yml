@@ -1,16 +1,24 @@
 name: ChannelDesk CI
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+concurrency:
+  group: channeldesk-ci-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   verify:
+    # Same-repository changes are tested by push; forks have no push event here.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -20,3 +28,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: python3 -m unittest discover -s oracle-browser -p 'test_*.py'
+      - run: python3 -m py_compile oracle-browser/worker.py oracle-browser/client.py
+      - name: Reject high or critical dependency vulnerabilities
+        run: npm audit --audit-level=high
