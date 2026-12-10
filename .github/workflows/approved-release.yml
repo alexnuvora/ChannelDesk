@@ -30,6 +30,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm audit --audit-level=high
       - run: python3 -m unittest discover -s oracle-browser -p 'test_*.py'
   stage:
     needs: verify
@@ -40,6 +41,7 @@ jobs:
     env:
       VERCEL_ORG_ID: team_LqmhO9zSjltQNKImDzzkxJ5v
       VERCEL_PROJECT_ID: ${{ vars.CHANNELDESK_VERCEL_PROJECT_ID }}
+      RELEASE_APPROVAL_ENABLED: ${{ vars.CHANNELDESK_RELEASE_APPROVAL_ENABLED }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -49,6 +51,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Require explicitly enabled production release configuration
+        run: |
+          set -euo pipefail
+          test "$RELEASE_APPROVAL_ENABLED" = true
+          [[ "$VERCEL_PROJECT_ID" =~ ^prj_[A-Za-z0-9]+$ ]]
       - name: Install reviewed dependencies and pinned CLI
         run: |
           npm ci --ignore-scripts
@@ -66,7 +73,7 @@ jobs:
           const r=await fetch('https://api.vercel.com/v9/projects/'+encodeURIComponent(project)+'?teamId='+encodeURIComponent(team),{headers:{Authorization:'Bearer '+process.env.VERCEL_TOKEN}});
           if(!r.ok)throw Error('Cannot verify ChannelDesk project: '+r.status);
           const p=await r.json();
-          if(p.id!==project||p.accountId!==team||p.name!=='channel-desk-61xl'||p.link?.repo!=='ChannelDesk'||p.link?.org!=='alexnuvora')throw Error('Unexpected project; refusing deployment');
+          if(p.id!==project||p.accountId!==team||p.name!=='channel-desk-61xl'||p.link?.repo?.toLowerCase()!=='channeldesk'||p.link?.org?.toLowerCase()!=='alexnuvora')throw Error('Unexpected project; refusing deployment');
           console.log('Verified canonical ChannelDesk Vercel project');
           NODE
       - name: Pull production configuration
