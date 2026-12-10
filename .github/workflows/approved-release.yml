@@ -1,0 +1,95 @@
+name: Stage approved ChannelDesk release
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: channeldesk-production-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.approved_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - run: python3 -m unittest discover -s oracle-browser -p 'test_*.py'
+  stage:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.approved_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: channeldesk-production
+    env:
+      VERCEL_ORG_ID: team_LqmhO9zSjltQNKImDzzkxJ5v
+      VERCEL_PROJECT_ID: ${{ vars.CHANNELDESK_VERCEL_PROJECT_ID }}
+      RELEASE_APPROVAL_ENABLED: ${{ vars.CHANNELDESK_RELEASE_APPROVAL_ENABLED }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Require explicitly enabled production release configuration
+        run: |
+          set -euo pipefail
+          test "$RELEASE_APPROVAL_ENABLED" = true
+          [[ "$VERCEL_PROJECT_ID" =~ ^prj_[A-Za-z0-9]+$ ]]
+      - name: Install reviewed dependencies and pinned CLI
+        run: |
+          npm ci --ignore-scripts
+          npm install --global vercel@68.2.0
+      - name: Verify production project before pulling its configuration
+        env:
+          VERCEL_TOKEN: ${{ secrets.CHANNELDESK_VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$VERCEL_PROJECT_ID" =~ ^prj_[A-Za-z0-9]+$ ]]
+          test -n "$VERCEL_TOKEN"
+          # Read only project metadata, without reading or logging its environment variables.
+          node --input-type=module <<'NODE'
+          const team=process.env.VERCEL_ORG_ID, project=process.env.VERCEL_PROJECT_ID;
+          const r=await fetch('https://api.vercel.com/v9/projects/'+encodeURIComponent(project)+'?teamId='+encodeURIComponent(team),{headers:{Authorization:'Bearer '+process.env.VERCEL_TOKEN}});
+          if(!r.ok)throw Error('Cannot verify ChannelDesk project: '+r.status);
+          const p=await r.json();
+          if(p.id!==project||p.accountId!==team||p.name!=='channel-desk-61xl'||p.link?.repo?.toLowerCase()!=='channeldesk'||p.link?.org?.toLowerCase()!=='alexnuvora')throw Error('Unexpected project; refusing deployment');
+          console.log('Verified canonical ChannelDesk Vercel project');
+          NODE
+      - name: Pull production configuration
+        env:
+          VERCEL_TOKEN: ${{ secrets.CHANNELDESK_VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production
+      - name: Build on GitHub runner
+        run: vercel build --prod
+      - name: Stage production build without assigning the live domain
+        env:
+          VERCEL_TOKEN: ${{ secrets.CHANNELDESK_VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          url="$(vercel deploy --prebuilt --prod --skip-domain)"
+          URL="$url" node --input-type=module -e 'const u=new URL(process.env.URL);if(u.protocol!=="https:"||u.origin!==process.env.URL||!u.hostname.endsWith(".vercel.app"))process.exit(1)'
+          printf 'Staged release: %s\nReviewed commit: %s\n' "$url" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove downloaded deployment configuration
+        if: always()
+        run: rm -rf .vercel
