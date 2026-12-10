@@ -85,3 +85,47 @@
  .cd-user-mobile-nav .cd-user-mobile-create svg{background:#aaa9ff;color:#151525;border-radius:8px;padding:3px;width:26px;height:26px}
 }
 @media(prefers-reduced-motion:reduce){.cd-user-shell *{scroll-behavior:auto!important}}
+
+/* Focused feature surfaces */
+.cd-user-shell .cd-settings-section{margin-bottom:16px}
+.cd-user-shell .cd-settings-workspace{padding:12px 0;border-bottom:1px solid var(--border)}
+.cd-user-shell .cd-settings-workspace:last-child{border-bottom:0}
+.cd-user-shell .cd-settings-workspace details{margin-top:6px;color:var(--text-2);font-size:13px}
+.cd-user-shell .cd-settings-workspace code,.cd-user-shell .cd-settings-section code{overflow-wrap:anywhere}
+.cd-user-shell :is(.cd-account-details,.cd-inbox-sync) summary{cursor:pointer;font-size:13px;font-weight:600;padding:8px 0}
+.cd-user-shell .cd-account-connected{color:var(--success)!important;font-weight:650}
+.cd-user-shell .cd-account-name{overflow-wrap:anywhere}
+.cd-user-shell .cd-account-details p{font-size:12px;overflow-wrap:anywhere}
+.cd-user-shell .cd-inbox-sync .inbox-syncs{margin-top:10px}
+.cd-user-shell .cd-post-wizard .cd-wizard-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:24px}
+.cd-user-shell .cd-post-wizard .cd-wizard-progress button{font-size:12px;min-width:0;white-space:normal;padding:10px 8px}
+.cd-user-shell .cd-post-wizard .auth-form{gap:16px}
+.cd-user-shell .cd-post-wizard .auth-form label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+.cd-user-shell .cd-post-wizard .auth-form input[type=checkbox]{width:auto}
+.cd-user-shell .cd-post-wizard .auth-form textarea{min-height:140px}
+.cd-user-shell .cd-post-wizard .publish-actions{gap:10px;flex-direction:row}
+.cd-user-shell .cd-post-wizard .publish-actions button{min-height:44px}
+.cd-user-shell .cd-simple-content .planner-summary{margin-bottom:16px}
+.cd-user-shell .cd-simple-content .planner-summary .mini-stat{background:var(--surface);border-color:var(--border)}
+.cd-user-shell .cd-simple-content .planner-summary .mini-stat span{color:var(--text-2);font-size:12px}
+.cd-user-shell .cd-simple-content .analytics-sync{background:var(--surface);border-color:var(--border)}
+.cd-user-shell .cd-simple-content .calendar-period{flex-wrap:wrap}
+.cd-user-shell .cd-simple-content .inbox-thread{margin-bottom:16px}
+.cd-user-shell .cd-simple-content .message{background:var(--surface-2);color:var(--text)}
+.cd-user-shell .cd-simple-content .message.outbound{background:#2c304c}
+.cd-user-shell .cd-simple-content .media-meta b{overflow-wrap:anywhere}
+@media(max-width:760px){
+ .cd-user-shell .cd-post-wizard .cd-wizard-progress{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .cd-user-shell .cd-post-wizard .publish-actions button{flex:1}
+ .cd-user-shell .cd-simple-content .connection-grid{grid-template-columns:1fr}
+ .cd-user-shell .cd-simple-content .media-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cd-user-shell .cd-simple-content .planner-toolbar{display:flex;flex-wrap:wrap;overflow-x:visible}
+ .cd-user-shell .cd-simple-content .planner-toolbar .planner-search{min-width:0;flex:1 1 100%}
+ .cd-user-shell .cd-simple-content .planner-toolbar .planner-select{flex:1 1 auto;min-width:0;max-width:100%}
+ .cd-user-shell .cd-simple-content .planner-toolbar .planner-select select{max-width:100%}
+ .cd-user-shell .cd-simple-content .calendar-shell.day .calendar-week{min-width:0}
+ .cd-user-shell .cd-simple-content .calendar-shell.day .calendar-day{min-width:0}
+ .cd-user-shell .cd-simple-content .analytics-sync{align-items:stretch;flex-direction:column}
+ .cd-user-shell .cd-simple-content .inbox-thread header{gap:10px}
+ .cd-user-shell .cd-simple-content .message{max-width:100%}
+}
