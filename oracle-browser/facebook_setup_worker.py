@@ -17,6 +17,8 @@ ROOT=Path("/var/lib/channeldesk-facebook-setup")
 WIDTH,HEIGHT=960,700
 ACTIVE_SECONDS=900
 IDLE_SECONDS=180
+IDLE_POLL_SECONDS=10
+ACTIVE_POLL_SECONDS=2
 SAVED_SECONDS=86400
 MAX_WIRE=1300000
 KEYS={"Tab","Shift+Tab","Enter","Backspace","Escape","ArrowDown","ArrowUp"}
@@ -212,7 +214,11 @@ def main():
             if job:
                 result="failed";frame=None
                 try:result,frame=browser.run(job)
-                except Exception:browser.close()
+                except Exception as exc:
+                    # Log only bounded categories, never provider URLs, page text, keys or input.
+                    category="insufficient_memory" if isinstance(exc,RuntimeError) and str(exc)=="insufficient memory" else "browser_start_failed" if job["kind"]=="start" else "browser_action_failed"
+                    print("Facebook setup failure: "+category,flush=True)
+                    browser.close()
                 # Never replay an input if acknowledgement is lost.
                 try:
                     response=request(token,{"action":"finish","id":job["id"],"lease":job["lease"],"seq":job["seq"],"state":result,"frame":frame})
@@ -223,7 +229,7 @@ def main():
                     browser.close()
                     raise
                 if result!="ready":browser.close()
-            time.sleep(2 if state["activeId"] or job else 45)
+            time.sleep(ACTIVE_POLL_SECONDS if state["activeId"] or job else IDLE_POLL_SECONDS)
         except Exception:
             browser.close();vault.prune()
             print("Facebook setup transport unavailable; retrying without replaying commands",flush=True)
