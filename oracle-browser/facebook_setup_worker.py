@@ -155,7 +155,7 @@ class Setup:
         self.browser=self.p.chromium.launch(channel="chromium",headless=True,chromium_sandbox=True,args=["--disable-dev-shm-usage","--disable-quic","--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],timeout=20000)
         self.context=self.browser.new_context(viewport={"width":WIDTH,"height":HEIGHT},locale="en-GB",accept_downloads=False,service_workers="block")
         # Only the account holder operates this browser. Keep it inside Facebook.
-        self.context.route("**/*",lambda r:r.continue_() if allowed_url(r.request.url,r.request.is_navigation_request()) else r.abort())
+        self.context.route("**/*",lambda r:r.continue_() if allowed_url(r.request.url,r.request.is_navigation_request()) and r.request.resource_type not in {"font","media"} else r.abort())
         self.context.route_web_socket("**/*",lambda ws:ws.close())
         self.page=self.context.new_page()
         self.context.on("page",lambda page:page.close() if page!=self.page else None)
@@ -165,7 +165,8 @@ class Setup:
     def frame(self):
         if not allowed_url(self.page.url,True):
             raise RuntimeError("Unexpected navigation")
-        raw=self.page.screenshot(type="jpeg",quality=58,timeout=10000,animations="disabled")
+        # Avoid forcing page animation completion and waiting for remote font/media downloads.
+        raw=self.page.screenshot(type="jpeg",quality=58,timeout=25000,animations="allow")
         if len(raw)>600000:raise ValueError("oversize screenshot")
         # Never send query strings or URL fragments; show the verified provider origin.
         clear=json.dumps({"origin":"https://"+urlsplit(self.page.url).hostname,"jpeg":base64.b64encode(raw).decode("ascii")},separators=(",",":")).encode()
