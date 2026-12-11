@@ -40,3 +40,26 @@ test('setup limit and busy conditions are distinct without exposing other users'
  const schema=await readFile('oracle-browser/facebook-setup-schema.sql','utf8');
  assert.match(schema,/created_at>now\(\)-interval '1 hour'\)>=4/);
 });
+
+test('startup distinguishes queued, launching and terminal failures, and never loses a recovered key',async()=>{
+ const source=await readFile('src/app/(dashboard)/groups/facebook-setup.tsx','utf8');
+ const start=source.slice(source.indexOf('async function start('),source.indexOf('async function step('));
+ assert.ok(start.indexOf("await api({action:'start'")<start.indexOf("setSession({id,state:'queued'"));
+ assert.ok(start.includes('current.session.id===id&&!!key.current'));
+ assert.ok(start.includes('setOwnsKey(recovered)'));
+ assert.ok(source.includes("s.state==='failed'"));
+ assert.ok(source.includes("s.state==='expired'"));
+ assert.ok(source.includes('worker reported a launch failure'));
+ assert.ok(source.includes('Waiting for the browser worker'));
+ assert.ok(source.includes('Opening Facebook securely'));
+ assert.ok(source.includes('formatSetupCountdown(elapsed)'));
+ assert.ok(source.includes('AbortSignal.timeout(15000)'));
+ assert.ok(source.includes('elapsed>=75'));
+ assert.ok(source.includes('Cancel setup'));
+ const worker=await readFile('oracle-browser/facebook_setup_worker.py','utf8');
+ assert.ok(worker.includes('IDLE_POLL_SECONDS=10'));
+ assert.ok(worker.includes('ACTIVE_POLL_SECONDS=2'));
+ assert.ok(worker.includes('if available<563200'));
+ assert.ok(worker.includes('insufficient_memory'));
+ assert.ok(worker.includes('browser_start_failed'));
+});
