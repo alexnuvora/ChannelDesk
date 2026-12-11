@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {remainingSetupSeconds,formatSetupCountdown} from '@/lib/facebook-setup-countdown';
 import {ArrowLeft,ArrowRight,Lock,Monitor,RefreshCw} from 'lucide-react';
 type SetupState='queued'|'running'|'ready'|'saved'|'failed'|'revoked'|'expired';
 type Session={id:string;state:SetupState;seq:number;frame?:string|null;expires_at?:string};
@@ -19,11 +20,11 @@ async function decryptFrame(key:CryptoKey,id:string,seq:number,frame:string){
  return {url:URL.createObjectURL(new Blob([decode(data.jpeg)],{type:'image/jpeg'})),origin:data.origin as string};
 }
 export function FacebookSetup({workspaceId}:{workspaceId:string}){
- const [session,setSession]=useState<Session|null>(null),[publicKey,setPublicKey]=useState<string|null>(null),[frame,setFrame]=useState<string|null>(null),[origin,setOrigin]=useState(''),[error,setError]=useState(''),[working,setWorking]=useState(false),[confirmed,setConfirmed]=useState(false),[loaded,setLoaded]=useState(false),[ownsKey,setOwnsKey]=useState(false),[retryAt,setRetryAt]=useState<string|null>(null),[lastTap,setLastTap]=useState<{x:number;y:number}|null>(null);
+ const [session,setSession]=useState<Session|null>(null),[publicKey,setPublicKey]=useState<string|null>(null),[frame,setFrame]=useState<string|null>(null),[origin,setOrigin]=useState(''),[error,setError]=useState(''),[working,setWorking]=useState(false),[confirmed,setConfirmed]=useState(false),[loaded,setLoaded]=useState(false),[ownsKey,setOwnsKey]=useState(false),[retryAt,setRetryAt]=useState<string|null>(null),[serverOffset,setServerOffset]=useState(0),[now,setNow]=useState(()=>Date.now()),[lastTap,setLastTap]=useState<{x:number;y:number}|null>(null);
  const key=useRef<CryptoKey|null>(null),guard=useRef(false),input=useRef<HTMLInputElement>(null),frameRef=useRef<string|null>(null),imageRef=useRef<HTMLImageElement>(null),pointer=useRef<{id:number;x:number;y:number}|null>(null),displayedFrame=useRef<{id:string;seq:number}|null>(null),pending=useRef<{seq:number;until:number}|null>(null);
  async function api(body:Record<string,unknown>){
   const r=await fetch('/api/facebook-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,workspaceId}),cache:'no-store'});
-  const data=await r.json();if(!r.ok){if(r.status===429&&typeof data.retryAt==='string')setRetryAt(data.retryAt);throw new Error(typeof data.error==='string'?data.error:'Setup request failed');}return data;
+  const data=await r.json();if(!r.ok){if(r.status===429&&typeof data.retryAt==='string'){setRetryAt(data.retryAt);setNow(Date.now());if(Number.isFinite(Date.parse(data.serverNow)))setServerOffset(Date.parse(data.serverNow)-Date.now());}throw new Error(typeof data.error==='string'?data.error:'Setup request failed');}return data;
  }
  function clearFrame(){frameRef.current=null;displayedFrame.current=null;pointer.current=null;setLastTap(null);setFrame(null);setOrigin('');}
  // Release the previous object URL only after React commits its replacement.
@@ -33,7 +34,7 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   (async()=>{try{
    const call=async(action:string)=>{const r=await fetch('/api/facebook-setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspaceId,action}),cache:'no-store'});if(!r.ok)throw new Error('Could not check setup');return r.json();};
    const c=await call('config');if(!alive)return;setPublicKey(c.publicKey);
-   if(c.publicKey){const s=await call('current');if(alive)setSession(s.session);}
+   if(c.publicKey){const s=await call('current');if(alive){setSession(s.session);setRetryAt(s.retryAt||null);setNow(Date.now());if(Number.isFinite(Date.parse(s.serverNow)))setServerOffset(Date.parse(s.serverNow)-Date.now());}}
   }catch{if(alive)setError('Could not check the remote browser. Refresh to try again.');}finally{if(alive)setLoaded(true);}})();
   return()=>{alive=false;key.current=null;frameRef.current=null;displayedFrame.current=null;pending.current=null;};
  },[workspaceId]);
@@ -59,8 +60,10 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   }catch{if(alive){setError('Remote connection interrupted. Checking again; do not repeat the previous action.');timer=setTimeout(poll,3500);}}};
   timer=setTimeout(poll,600);return()=>{alive=false;clearTimeout(timer);};
  },[workspaceId,session?.id,session?.state,session?.seq,ownsKey]);
+ const remaining=remainingSetupSeconds(retryAt,serverOffset,now);
+ useEffect(()=>{if(!retryAt)return;const tick=()=>setNow(Date.now());tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);},[retryAt]);
  async function start(){
-  if(guard.current||!publicKey||!crypto.subtle)return;guard.current=true;setWorking(true);setError('');setRetryAt(null);clearFrame();
+  if(guard.current||!publicKey||!crypto.subtle||remainingSetupSeconds(retryAt,serverOffset,Date.now())>0)return;guard.current=true;setWorking(true);setError('');setRetryAt(null);clearFrame();
   const id=crypto.randomUUID();const raw=crypto.getRandomValues(new Uint8Array(32));
   try{
    const host=await crypto.subtle.importKey('spki',decode(publicKey),{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
@@ -71,7 +74,7 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
    await api({action:'start',id,wrappedKey:encode(new Uint8Array(wrapped))});
   }catch(e){setError(e instanceof Error?e.message:'Unable to start');setOwnsKey(false);key.current=null;setSession(null);
    // A conflict may be our own previous setup. Offer its existing cancel control, not repeated start attempts.
-   try{const current=await api({action:'current'});if(current.session)setSession(current.session);}catch{/* preserve the original error */}
+   try{const current=await api({action:'current'});if(current.session)setSession(current.session);setRetryAt(current.retryAt||null);setNow(Date.now());if(Number.isFinite(Date.parse(current.serverNow)))setServerOffset(Date.parse(current.serverNow)-Date.now());}catch{/* preserve the original error */}
   }
   finally{raw.fill(0);guard.current=false;setWorking(false);}
  }
@@ -106,8 +109,10 @@ export function FacebookSetup({workspaceId}:{workspaceId:string}){
   <div className="panelhead"><h2><Monitor size={19}/> Facebook browser connection</h2><span className="muted">{session?.state==='saved'?'Session saved':active?'Setup in progress':publicKey?'Not connected':'Not enabled'}</span></div>
   <p>Open a private remote browser and sign in directly to Facebook. Complete any verification yourself. ChannelDesk does not request your Facebook password or cookies as account settings. Browser inputs and images use an encrypted transport; saved sessions stay on Oracle.</p>
   <p className="muted"><Lock size={14}/> Manual sign-in only. Automatic posting is not enabled. Setup expires after 15 minutes; saved session expires after 24 hours.</p>
-  {error&&<p role="alert" className="notice error">{error}{retryAt&&Number.isFinite(Date.parse(retryAt))&&<> Try again after {new Date(retryAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}.</>}</p>}
-  {!loaded?<p>Checking connection…</p>:!publicKey?<p className="notice">The private Oracle sign-in worker is not configured yet.</p>:!active?<button className="button" type="button" onClick={start} disabled={working}>Connect Facebook</button>:session?.state==='saved'?<><p role="status">Browser session saved on Oracle. This does not confirm permission to publish automatically.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Disconnect and delete session</button></>:!ownsKey?<><p className="notice">This setup was opened in another tab or interrupted. Cancel it and begin a new session.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Cancel previous setup</button></>:<>
+  {error&&<p role="alert" className="notice error">{error}</p>}
+  {remaining>0&&<div className="notice error"><strong>Setup limit reached</strong><p style={{margin:'6px 0'}}>You can start another setup in <strong role="timer" aria-live="off" style={{fontVariantNumeric:'tabular-nums'}}>{formatSetupCountdown(remaining)}</strong>.</p><span>Four setups per hour. Connect Facebook becomes available automatically.</span></div>}
+  {retryAt&&remaining===0&&!active&&<p role="status" className="notice">You can try connecting again now.</p>}
+  {!loaded?<p>Checking connection…</p>:!publicKey?<p className="notice">The private Oracle sign-in worker is not configured yet.</p>:!active?<button className="button" type="button" onClick={start} disabled={working||remaining>0}>{remaining>0?'Try again in '+formatSetupCountdown(remaining):'Connect Facebook'}</button>:session?.state==='saved'?<><p role="status">Browser session saved on Oracle. This does not confirm permission to publish automatically.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Disconnect and delete session</button></>:!ownsKey?<><p className="notice">This setup was opened in another tab or interrupted. Cancel it and begin a new session.</p><button className="secondary-button" type="button" onClick={revoke} disabled={working}>Cancel previous setup</button></>:<>
    <p role="status" style={{minHeight:'1.5em'}}>{enabled?'Remote Facebook browser ready':updating?'Updating remote browser…':'Waiting for the remote browser…'}</p>
    {frame&&<p className="muted"><Lock size={14}/> {origin} · Private remote browser</p>}
    {frame&&<div style={{position:'relative'}}><button type="button" aria-label="Tap the remote Facebook browser to select a field. Keyboard navigation is available below." disabled={!enabled} aria-busy={updating} style={{display:'block',padding:0,border:0,width:'100%',background:'transparent',lineHeight:0,opacity:1,cursor:enabled?'crosshair':'wait',touchAction:'pan-y pinch-zoom',transform:'none'}}

@@ -22,7 +22,13 @@ export async function POST(request:Request){
   if(c.action==='current'){
    const {error:cleanup}=await a.rpc('cleanup_facebook_setup');if(cleanup)throw cleanup;
    const {data,error}=await a.from('facebook_setup_sessions').select('id,state,seq,expires_at').eq('workspace_id',c.workspaceId).eq('user_id',user.id).in('state',['queued','running','ready','saved']).order('created_at',{ascending:false}).limit(1).maybeSingle();
-   if(error)throw error;return reply({session:data});
+   if(error)throw error;
+   // Only the signed-in owner's quota history; no other browser's identity or activity.
+   const {data:recent,error:quotaError}=await a.from('facebook_setup_sessions').select('created_at').eq('user_id',user.id).gt('created_at',new Date(Date.now()-3600000).toISOString()).order('created_at',{ascending:true}).limit(4);
+   if(quotaError)throw quotaError;
+   const oldest=recent?.[0]?.created_at;
+   const retryAt=recent?.length===4&&oldest&&Number.isFinite(Date.parse(oldest))?new Date(Date.parse(oldest)+3600000).toISOString():null;
+   return reply({session:data,retryAt,serverNow:new Date().toISOString()});
   }
   if(c.action==='start'){
    const {error}=await a.rpc('start_facebook_setup',{p_id:c.id,p_workspace:c.workspaceId,p_user:user.id,p_wrapped:c.wrappedKey});
@@ -31,7 +37,7 @@ export async function POST(request:Request){
     if(error.message==='Setup limit reached'){
      const {data:oldest}=await a.from('facebook_setup_sessions').select('created_at').eq('user_id',user.id).gt('created_at',new Date(Date.now()-3600000).toISOString()).order('created_at',{ascending:true}).limit(1).maybeSingle();
      const retryAt=oldest&&Number.isFinite(Date.parse(oldest.created_at))?new Date(Date.parse(oldest.created_at)+3600000).toISOString():null;
-     return reply({error:'You have reached the four setups per hour safety limit.',retryAt},429);
+     return reply({error:'You have reached the four setups per hour safety limit.',retryAt,serverNow:new Date().toISOString()},429);
     }
     logFailure('facebook.setup.start.failed',error);return reply({error:'Could not start the remote browser. Check the connection and try again.'},503);
    }
