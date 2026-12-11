@@ -1,3 +1,4 @@
+import './dashboard-ui.css';
 import {redirect} from 'next/navigation';
 import {createClient} from '@/lib/supabase/server';
 import {AppShell} from '@/components/app-shell';
