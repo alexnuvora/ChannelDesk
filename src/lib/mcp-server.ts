@@ -20,7 +20,7 @@ function failure(error:unknown){
 }
 function metadata(write=false){const scopes=write?['channeldesk.read','channeldesk.publish']:['channeldesk.read'];return {_meta:{securitySchemes:[{type:'oauth2',scopes}]},annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:!write,openWorldHint:true}};}
 export function buildMcp(userId:string,scopes:string[]){
- const server=new McpServer({name:'ChannelDesk',version:'0.8.0'},{capabilities:{tools:{},resources:{}}});
+ const server=new McpServer({name:'ChannelDesk',version:'0.9.0'},{capabilities:{tools:{},resources:{}}});
  const guard=async(workspaceId:string,write=false)=>{const scope=write?'channeldesk.publish':'channeldesk.read';if(!scopes.includes(scope))throw new Error(`Reconnect ChannelDesk with ${scope} access.`);await assertWorkspaceAccess(userId,workspaceId,write);};
  const workspace={workspaceId:z.string().uuid()};const publication={...workspace,publicationId:z.string().uuid()};
  server.registerTool('queue_browser_inspection',{description:'Queue a public, read-only ChannelDesk browser inspection on the Oracle worker, with desktop/mobile viewport and optional scrolling. Owner/admin only; no login, credentials, external sites or publishing. Use get_browser_inspection to retrieve the result.',...metadata(true),inputSchema:z.object({...workspace,path:z.enum(browserPaths),viewport:z.enum(['desktop','mobile']),scrollY:z.number().int().min(0).max(4000).default(0)})},async({workspaceId,...input})=>{try{await guard(workspaceId,true);return result(await queueBrowserInspection(userId,workspaceId,input));}catch(e){return failure(e);}});
@@ -49,7 +49,7 @@ export function buildMcp(userId:string,scopes:string[]){
  server.registerTool('publish_meta',{description:'Publish an authorised post to a connected Facebook Page or Instagram professional account. Instagram requires media.',...metadata(true),inputSchema:z.object({...workspace,connectionId:z.string().uuid(),text:z.string().max(5000),mediaUrl:z.string().url().optional(),requestId:z.string().min(8).max(128)})},async({workspaceId,connectionId,text,mediaUrl,requestId})=>{try{await guard(workspaceId,true);return result(await publishMetaPost(connectionId,workspaceId,userId,{text,mediaUrl,requestId}));}catch(e){return failure(e);}});
  server.registerTool('upload_image',{description:'Save authorised JPEG, PNG or WebP bytes (standard base64, max 1 MiB decoded) privately in ChannelDesk media. Use returned mediaId for publishing. Never invent image bytes or upload without rights.',...metadata(true),inputSchema:z.object({...workspace,imageBase64:z.string().min(4).max(1398104),mimeType:z.enum(['image/jpeg','image/png','image/webp']),rightsBasis:z.enum(['user_uploaded','licensed','public_domain','ai_generated'])})},async({workspaceId,...input})=>{try{await guard(workspaceId,true);return result(await uploadImage(input,workspaceId,userId));}catch(e){return failure(e);}});
  server.registerTool('upload_image_file', {
-  description: 'Upload one authorised JPEG, PNG or WebP image from this chat (including AI-generated images) to the private ChannelDesk media library. Pass the actual conversation file as file, not a guessed URL or encoded text. Max 10 MiB. Returns mediaId for publish_facebook_post.',
+  description: 'Upload a chat attachment to private ChannelDesk media. Accepts JPEG, PNG or WebP (10 MiB) and MP4 video (50 MiB). Prefer upload_video_file for MP4 if available. Pass the actual file. Returns mediaId for publish_facebook_post.',
   ...metadata(true),
   _meta: {...metadata(true)._meta, 'openai/fileParams': ['file']},
   inputSchema: z.object({
@@ -65,7 +65,12 @@ export function buildMcp(userId:string,scopes:string[]){
  }, async ({workspaceId, file, rightsBasis}) => {
   try {
    await guard(workspaceId, true);
-   return result(await uploadImageFile({file, rightsBasis}, workspaceId, userId));
+   // Keep clients with a cached file tool usable until their next discovery.
+   // Metadata selects the validator, never the stored MIME type.
+   const isVideo = file.mime_type?.split(';')[0].trim().toLowerCase() === 'video/mp4'
+     || /\.mp4$/i.test(file.file_name ?? '');
+   const upload = isVideo ? uploadVideoFile : uploadImageFile;
+   return result(await upload({file, rightsBasis}, workspaceId, userId));
   } catch (e) {
    return failure(e);
   }

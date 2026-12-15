@@ -37,3 +37,10 @@ test('video attachment is a scoped file tool and a valid Facebook media selectio
   assert.match(tool,/await guard\(workspaceId, true\)[\s\S]*await uploadVideoFile/);
   assert.match(server.split("registerTool('publish_facebook_post'")[1].split('server.registerTool')[0],/video\/mp4/);
 });
+
+test('clients with cached attachment tools still use the MP4 validator', () => {
+  const source = readFileSync('src/lib/mcp-server.ts','utf8');
+  const alias = source.split("registerTool('upload_image_file'")[1].split('server.registerTool')[0];
+  assert.match(alias,/isVideo \? uploadVideoFile : uploadImageFile/);
+  assert.match(alias,/video\/mp4/);
+});
