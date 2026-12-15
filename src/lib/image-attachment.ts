@@ -21,16 +21,19 @@ export function validateAttachmentImage(bytes:Buffer,declared?:string,responseTy
  return {bytes,mimeType};
 }
 export async function fetchImageAttachment(raw:string,declared?:string){
+ return downloadAttachment(raw,declared,IMAGE_MIME_TYPES,MAX_ATTACHMENT_IMAGE_BYTES,30000,validateAttachmentImage);
+}
+export async function downloadAttachment<T>(raw:string,declared:string|undefined,types:readonly string[],limit:number,timeout:number,validate:(bytes:Buffer,declared?:string,responseType?:string)=>T){
  // Never log or return the temporary download URL, which may contain credentials.
- const signal=AbortSignal.timeout(30000);
- async function download(value:string,remaining:number):Promise<{bytes:Buffer;mimeType:ImageMimeType}>{
+ const signal=AbortSignal.timeout(timeout);
+ async function download(value:string,remaining:number):Promise<T>{
   let url:URL;try{url=validateMediaUrl(value);}catch{throw new Error('A valid public HTTPS attachment download URL is required.');}
-  if(signal.aborted)throw new Error('Image download timed out.');
+  if(signal.aborted)throw new Error('Attachment download timed out.');
   const addresses=await lookup(url.hostname,{all:true,verbatim:true}).catch(()=>[]);
   if(!addresses.length||addresses.some(a=>!isPublicAddress(a.address)))throw new Error('Attachment must resolve only to public internet addresses.');
   const pinned=addresses[0];
   const res=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
-   const req=request(url,{method:'GET',agent:false,signal,headers:{Accept:'image/jpeg,image/png,image/webp,application/octet-stream','Accept-Encoding':'identity'},lookup:(_host,options,callback)=>{if(options.all)callback(null,[pinned]);else callback(null,pinned.address,pinned.family);}},resolve);
+   const req=request(url,{method:'GET',agent:false,signal,headers:{Accept:[...types,'application/octet-stream'].join(','),'Accept-Encoding':'identity'},lookup:(_host,options,callback)=>{if(options.all)callback(null,[pinned]);else callback(null,pinned.address,pinned.family);}},resolve);
    req.on('error',()=>reject(new Error('Attachment download failed or expired.')));req.end();
   });
   if(res.statusCode&&[301,302,303,307,308].includes(res.statusCode)){
@@ -41,15 +44,15 @@ export async function fetchImageAttachment(raw:string,declared?:string){
   const declaredLength=res.headers['content-length'],size=declaredLength===undefined?undefined:Number(declaredLength);
   const encoding=res.headers['content-encoding'];
   const responseType=(res.headers['content-type']||'').split(';')[0].trim().toLowerCase();
-  if(res.statusCode!==200||(encoding&&encoding!=='identity')||(size!==undefined&&(!Number.isSafeInteger(size)||size<1||size>MAX_ATTACHMENT_IMAGE_BYTES))||(responseType&&!IMAGE_MIME_TYPES.some(t=>t===responseType)&&responseType!=='application/octet-stream')){
-   res.destroy();throw new Error('Attachment is unavailable, not a supported image, or exceeds 10 MiB.');
+  if(res.statusCode!==200||(encoding&&encoding!=='identity')||(size!==undefined&&(!Number.isSafeInteger(size)||size<1||size>limit))||(responseType&&!types.some(t=>t===responseType)&&responseType!=='application/octet-stream')){
+   res.destroy();throw new Error('Attachment is unavailable, unsupported, or too large.');
   }
   const chunks:Buffer[]=[];let total=0;
   try{
-   for await(const chunk of res){const part=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);total+=part.length;if(total>MAX_ATTACHMENT_IMAGE_BYTES)throw new Error('Image exceeds 10 MiB.');chunks.push(part);}
-  }catch{res.destroy();throw new Error('Image download interrupted or exceeded 10 MiB.');}
+   for await(const chunk of res){const part=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);total+=part.length;if(total>limit)throw new Error('Attachment too large.');chunks.push(part);}
+  }catch{res.destroy();throw new Error('Attachment download interrupted or exceeded the size limit.');}
   if(size!==undefined&&size!==total)throw new Error('Attachment length did not match.');
-  return validateAttachmentImage(Buffer.concat(chunks,total),declared,responseType);
+  return validate(Buffer.concat(chunks,total),declared,responseType);
  }
  return download(raw,3);
 }

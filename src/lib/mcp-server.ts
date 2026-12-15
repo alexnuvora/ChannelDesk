@@ -3,7 +3,7 @@ import * as z from 'zod/v4';
 import {cancelYouTubeSchedule,createYouTubePublication,getCalendar,getPublicationStatus,listSocialAccounts,rescheduleYouTubePublication,syncYouTubePublication,getTikTokCreatorInfo,publishTikTok,uploadTikTokDraft,getTikTokPostStatus,syncYouTubeAnalytics,syncYouTubeComments,replyToYouTubeComment,publishMetaPost,publishLinkedInPost,publishXPost,listPinterestBoards,publishPinterestPin,publishThreadsPost,syncYouTubeCompetitor,publishBlueskyPost,updateTwitchChannel,publishGoogleBusinessPost,syncMetaComments,replyMetaComment} from './publishing';
 import {admin,assertWorkspaceAccess} from './mcp-oauth';
 import {logFailure,appOrigin} from './config';
-import {uploadImage,uploadImageFile} from './image-upload';
+import {uploadImage,uploadImageFile,uploadVideoFile} from './image-upload';
 import {publishImageNow} from './social-image-publication';
 import {validateMediaUrl} from './media-fetch';
 import {schedulePublication,changePlannerSchedule,youtubeSchedulePayload,tiktokSchedulePayload,facebookSchedulePayload,instagramSchedulePayload,pinterestSchedulePayload} from './scheduling';
@@ -70,12 +70,34 @@ export function buildMcp(userId:string,scopes:string[]){
    return failure(e);
   }
  });
- server.registerTool('publish_facebook_post',{description:'Publish an authorised captioned Facebook Page post, optionally with an uploaded image (mediaId) or public HTTPS image URL. Uses durable delivery claims; reuse the same requestId on retry. Does not publish to groups.',...metadata(true),inputSchema:z.object({...workspace,connectionId:z.string().uuid(),text:z.string().trim().min(1).max(5000),mediaId:z.string().uuid().optional(),mediaUrl:z.string().url().optional(),requestId:z.string().min(8).max(128)})},async({workspaceId,connectionId,text,mediaId,mediaUrl,requestId})=>{try{
+ server.registerTool('upload_video_file', {
+  description: 'Upload an authorised MP4 video file from chat to private ChannelDesk media (max 50 MiB). Supply the actual attachment. Use the returned mediaId with publish_facebook_post and the approved caption.',
+  ...metadata(true),
+  _meta: {...metadata(true)._meta, 'openai/fileParams': ['file']},
+  inputSchema: z.object({
+   ...workspace,
+   file: z.object({
+    download_url: z.string().url().max(16000),
+    file_id: z.string().min(1).max(512),
+    mime_type: z.string().max(128).optional(),
+    file_name: z.string().max(512).optional(),
+   }).strict(),
+   rightsBasis: z.enum(['user_uploaded','licensed','public_domain','ai_generated']),
+  }),
+ }, async ({workspaceId, file, rightsBasis}) => {
+  try {
+   await guard(workspaceId, true);
+   return result(await uploadVideoFile({file, rightsBasis}, workspaceId, userId));
+  } catch (e) {
+   return failure(e);
+  }
+ });
+ server.registerTool('publish_facebook_post',{description:'Publish an authorised captioned Facebook Page post, optionally with an uploaded MP4 video or image (mediaId) or public HTTPS image URL. Uses durable delivery claims; reuse the same requestId on retry. Does not publish to groups.',...metadata(true),inputSchema:z.object({...workspace,connectionId:z.string().uuid(),text:z.string().trim().min(1).max(5000),mediaId:z.string().uuid().optional(),mediaUrl:z.string().url().optional(),requestId:z.string().min(8).max(128)})},async({workspaceId,connectionId,text,mediaId,mediaUrl,requestId})=>{try{
   await guard(workspaceId,true);if(mediaId&&mediaUrl)throw new Error('Choose either mediaId or mediaUrl, not both.');
   const db=admin(),{data:c,error}=await db.from('social_connections').select('id,scopes').eq('workspace_id',workspaceId).eq('id',connectionId).eq('network','facebook').eq('active',true).maybeSingle();
   if(error||!c)throw new Error('Choose an active Facebook Page in this workspace.');
   const missing=['pages_show_list','pages_manage_posts','pages_read_engagement'].filter(x=>!Array.isArray(c.scopes)||!c.scopes.includes(x));if(missing.length)throw new Error('Reconnect Facebook and grant: '+missing.join(', '));
-  if(mediaId){const {data:asset,error:ae}=await db.from('media_assets').select('id,mime_type').eq('workspace_id',workspaceId).eq('id',mediaId).maybeSingle();if(ae||!asset||!['image/jpeg','image/png','image/webp'].includes(asset.mime_type))throw new Error('Choose an image in this workspace.');mediaUrl=appOrigin()+'/media/'+mediaId;}
+  if(mediaId){const {data:asset,error:ae}=await db.from('media_assets').select('id,mime_type').eq('workspace_id',workspaceId).eq('id',mediaId).maybeSingle();if(ae||!asset||!['image/jpeg','image/png','image/webp','video/mp4'].includes(asset.mime_type))throw new Error('Choose an image or MP4 in this workspace.');mediaUrl=appOrigin()+'/media/'+mediaId;}
   if(mediaUrl)mediaUrl=validateMediaUrl(mediaUrl).href;
   return result(await publishImageNow({connectionId,mediaId:mediaId??null,network:'facebook',payload:{message:text,...(mediaUrl?{mediaUrl}:{})},requestId},workspaceId,userId));
  }catch(e){return failure(e);}});
