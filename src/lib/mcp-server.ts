@@ -20,7 +20,7 @@ function failure(error:unknown){
 }
 function metadata(write=false){const scopes=write?['channeldesk.read','channeldesk.publish']:['channeldesk.read'];return {_meta:{securitySchemes:[{type:'oauth2',scopes}]},annotations:{readOnlyHint:!write,destructiveHint:write,idempotentHint:!write,openWorldHint:true}};}
 export function buildMcp(userId:string,scopes:string[]){
- const server=new McpServer({name:'ChannelDesk',version:'0.9.0'},{capabilities:{tools:{},resources:{}}});
+ const server=new McpServer({name:'ChannelDesk',version:'0.8.0'},{capabilities:{tools:{},resources:{}}});
  const guard=async(workspaceId:string,write=false)=>{const scope=write?'channeldesk.publish':'channeldesk.read';if(!scopes.includes(scope))throw new Error(`Reconnect ChannelDesk with ${scope} access.`);await assertWorkspaceAccess(userId,workspaceId,write);};
  const workspace={workspaceId:z.string().uuid()};const publication={...workspace,publicationId:z.string().uuid()};
  server.registerTool('queue_browser_inspection',{description:'Queue a public, read-only ChannelDesk browser inspection on the Oracle worker, with desktop/mobile viewport and optional scrolling. Owner/admin only; no login, credentials, external sites or publishing. Use get_browser_inspection to retrieve the result.',...metadata(true),inputSchema:z.object({...workspace,path:z.enum(browserPaths),viewport:z.enum(['desktop','mobile']),scrollY:z.number().int().min(0).max(4000).default(0)})},async({workspaceId,...input})=>{try{await guard(workspaceId,true);return result(await queueBrowserInspection(userId,workspaceId,input));}catch(e){return failure(e);}});
