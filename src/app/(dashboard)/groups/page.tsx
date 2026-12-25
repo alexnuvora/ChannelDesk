@@ -27,7 +27,7 @@ export default async function GroupSharingPage({searchParams}:{searchParams:Prom
  catch(e){logFailure('groups.publications.failed',e);return <>{header}{workspacePicker}<p role="alert" className="notice error">Facebook publications could not be loaded. Refresh and try again. No posts have been changed.</p></>;}
  return <>{header}{workspacePicker}
  {!result.pageCount?<div className="notice"><strong>Connect a Facebook Page to share posts.</strong> <Link href="/connections">Manage accounts</Link></div>:!result.posts.length?<div className="notice">Publish a Facebook Page post before preparing a share. <Link href="/create">Create post</Link></div>:null}
- {member.role==='owner'&&<details className="cd-group-details"><summary>Connect Facebook browser</summary><p>Use a private browser for manual Facebook sign-in. Group posting is not automated.</p><FacebookSetup workspaceId={member.workspace_id}/></details>}
+ {member.role==='owner'&&<details className="cd-group-details"><summary>Connect Facebook browser</summary><p>Optional private browser for manual Facebook sign-in. Approved share handoffs also work on your own signed-in device; Facebook controls actual submission.</p><FacebookSetup workspaceId={member.workspace_id}/></details>}
  <div className="cd-group-workflow"><GroupSharingClient key={user.id+':'+member.workspace_id} storageKey={'channeldesk:group-sharing:v1:'+user.id+':'+member.workspace_id} posts={result.posts}/></div>
  <details className="cd-group-details"><summary>Connection details</summary><p>{result.pageCount} connected Facebook Pages · {result.posts.length} confirmed published posts</p><Link href="/connections">Manage connected accounts</Link></details></>;
 

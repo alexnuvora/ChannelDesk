@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {groupUrl,sameShareGroup,facebookPostUrl,emptyShareState,enqueueShare,changeShareStatus,loadShareState,type SharePost,type ShareState} from '../src/lib/group-sharing';
+import {groupUrl,sameShareGroup,facebookPostUrl,emptyShareState,enqueueShare,changeShareStatus,loadShareState,canonicalPostUrl,importExternalPost,dueShare,claimShareHandoff,groupHandoffManifest,claimGroupHandoff,type SharePost,type ShareState} from '../src/lib/group-sharing';
 const post:SharePost={id:'post-1',url:'https://www.facebook.com/123/posts/456',caption:'Hiring?',page:'Vorlen',createdAt:'2026-12-10T09:00:00Z'};
 const a='https://www.facebook.com/groups/recruitment/';
 const b='https://www.facebook.com/groups/other/';
@@ -69,4 +69,36 @@ test('mobile group share links preserve case and accept only group-specific URLs
  assert.deepEqual(loadShareState(JSON.stringify(queued)),queued);
  assert.equal(enqueueShare(queued,post,[a],now).queue.length,1);
  assert.equal(enqueueShare(queued,post,[short],now).queue.length,1);
+});
+
+test('external Page post import accepts only direct Facebook links and explicit owner confirmation',()=>{
+ const url='https://m.facebook.com/122128888683512377/posts/122128891017512377?ref=share';
+ const canonical='https://www.facebook.com/122128888683512377/posts/122128891017512377';
+ assert.equal(canonicalPostUrl(url),canonical);
+ assert.equal(canonicalPostUrl('https://www.facebook.com/reel/2388693008572229'),'https://www.facebook.com/reel/2388693008572229/');
+ for(const bad of ['https://example.com/123/posts/456','https://facebook.com/groups/123','https://facebook.com/share/p/Abc123','https://user@facebook.com/123/posts/456','http://facebook.com/123/posts/456'])assert.equal(canonicalPostUrl(bad),null);
+ const empty=emptyShareState();assert.equal(importExternalPost(empty,url,'Vorlen','Caption',false,now),empty);
+ const state=importExternalPost(empty,url,'Vorlen','Caption',true,now);assert.equal(state.externalPosts?.[0].url,canonical);assert.equal(state.externalPosts?.[0].source,'confirmed_external');
+ assert.deepEqual(loadShareState(JSON.stringify(state)),state);
+ assert.equal(importExternalPost(state,canonical,'Vorlen','Another caption',true,now),state);
+});
+test('due handoffs enforce scheduling, group approval, one open share and explicit outcome',()=>{
+ const state:ShareState={groups:[{url:a,name:'Approved',rules:'Allowed',approved:true},{url:b,name:'Other',rules:'Allowed',approved:true}],queue:[]};
+ const future='2026-12-10T10:00:00Z';
+ const queued=enqueueShare(state,post,[a,b],now,future);assert.equal(queued.queue.length,2);
+ assert.equal(dueShare(queued,now),null);assert.equal(claimShareHandoff(queued,queued.queue[0].id,now),queued);
+ const claimed=claimShareHandoff(queued,queued.queue[0].id,future);assert.equal(claimed.queue[0].status,'review_required');
+ assert.equal(dueShare(claimed,future),null);assert.equal(claimShareHandoff(claimed,queued.queue[1].id,future),claimed);
+ const confirmed=changeShareStatus(claimed,queued.queue[0].id,'published',future);assert.equal(dueShare(confirmed,future)?.id,queued.queue[1].id);
+ assert.equal(enqueueShare(confirmed,{...post,url:'https://www.facebook.com/999/posts/456'},[a],future).queue.length,2);
+ const paused={...queued,groups:queued.groups.map(g=>({...g,approved:false}))};assert.equal(dueShare(paused,future),null);assert.equal(groupHandoffManifest(paused,now).items.length,0);
+});
+test('device manifest is scoped to approved pending shares and claim blocks duplicate batch exports',()=>{
+ const state:ShareState={groups:[{url:a,name:'Approved',rules:'Allowed',approved:true},{url:b,name:'Paused',rules:'No ads',approved:true}],queue:[]};
+ const queue=enqueueShare(state,post,[a,b],now),paused={...queue,groups:queue.groups.map(g=>g.url===b?{...g,approved:false}:g)};
+ const m=groupHandoffManifest(paused,now);assert.equal(m.items.length,1);assert.equal(m.items[0].groupUrl,a);assert.equal(m.items[0].postUrl,post.url);
+ assert.doesNotMatch(JSON.stringify(m),/credential|token|cookie/i);
+ const claimed=claimGroupHandoff(paused,now);assert.equal(claimed.queue[0].status,'review_required');assert.equal(claimed.queue[1].status,'pending');assert.equal(groupHandoffManifest(claimed,now).items.length,0);
+ assert.equal(claimGroupHandoff(claimed,now),claimed);
+ const checked=changeShareStatus(claimed,claimed.queue[0].id,'pending',now);assert.equal(groupHandoffManifest(checked,now).items.length,1);
 });
